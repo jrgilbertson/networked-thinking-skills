@@ -180,6 +180,85 @@ class RepoHygieneGuardrailTest(unittest.TestCase):
                 violations,
             )
 
+    def test_rejects_home_path_in_staged_index_when_working_copy_is_redacted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_clean_repo(repo)
+            leak_file = repo / "docs/leak.md"
+            leak_text = f"# Notes\n\nPath: {MAC_HOME_SAMPLE}\n"
+            leak_file.write_text(leak_text, encoding="utf-8")
+            _git(repo, "add", "docs/leak.md")
+
+            # Overwrite working copy with equal-length clean text without restaging.
+            clean_text = f"# Notes\n\nPath: {'x' * len(MAC_HOME_SAMPLE)}\n"
+            self.assertEqual(len(clean_text), len(leak_text))
+            leak_file.write_text(clean_text, encoding="utf-8")
+
+            violations = hygiene.check_repo_hygiene(repo, home_path_allowlist={})
+            self.assertTrue(
+                any("docs/leak.md" in v and "staged" in v and "home-directory path" in v for v in violations),
+                violations,
+            )
+
+            # Deleting the working copy while the leaked blob remains staged must still fail.
+            leak_file.unlink()
+            deleted_violations = hygiene.check_repo_hygiene(repo, home_path_allowlist={})
+            self.assertTrue(
+                any("docs/leak.md" in v and "staged" in v and "home-directory path" in v for v in deleted_violations),
+                deleted_violations,
+            )
+
+            # Once the clean version is staged, hygiene passes.
+            leak_file.write_text(clean_text, encoding="utf-8")
+            _git(repo, "add", "docs/leak.md")
+            self.assertEqual(hygiene.check_repo_hygiene(repo, home_path_allowlist={}), [])
+
+    def test_rejects_staged_markdown_and_skill_frontmatter_violations_when_fixed_only_in_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_clean_repo(repo)
+            skill_md = repo / "skills/demo-skill/SKILL.md"
+            clean_skill_md = skill_md.read_text(encoding="utf-8")
+            skill_md.write_text(
+                "---\n"
+                "name: demo-skill\n"
+                "description: Valid description.\n"
+                "author: unapproved\n"
+                "---\n\n"
+                "# Demo skill\n\n"
+                "Read [Broken](references/missing.md).\n",
+                encoding="utf-8",
+            )
+            _git(repo, "add", "skills/demo-skill/SKILL.md")
+
+            # Restore clean working copy without restaging.
+            skill_md.write_text(clean_skill_md, encoding="utf-8")
+
+            violations = hygiene.check_repo_hygiene(repo, home_path_allowlist={})
+            self.assertTrue(
+                any("skills/demo-skill/SKILL.md (staged)" in v and "non-canonical" in v for v in violations),
+                violations,
+            )
+            self.assertTrue(
+                any("skills/demo-skill/SKILL.md (staged)" in v and "references/missing.md" in v for v in violations),
+                violations,
+            )
+
+            _git(repo, "add", "skills/demo-skill/SKILL.md")
+            self.assertEqual(hygiene.check_repo_hygiene(repo, home_path_allowlist={}), [])
+
+    def test_does_not_duplicate_violations_when_staged_and_working_copy_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_clean_repo(repo)
+            leak_file = repo / "docs/leak.md"
+            leak_file.write_text(f"# Notes\n\nPath: {LINUX_HOME_SAMPLE}\n", encoding="utf-8")
+            _git(repo, "add", "docs/leak.md")
+
+            violations = hygiene.check_repo_hygiene(repo, home_path_allowlist={})
+            matching = [v for v in violations if "docs/leak.md" in v and "home-directory path" in v]
+            self.assertEqual(len(matching), 1, violations)
+
     def test_rejects_tracked_transient_working_artifacts(self):
         transient_paths = (
             "docs/plans/2026-01-01-plan.md",

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Mapping, Sequence, Set as AbstractSet
+from dataclasses import dataclass
+import io
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -72,6 +74,8 @@ _GIT_REPO_ENV_VARS: frozenset[str] = frozenset(
     }
 )
 
+_REGULAR_FILE_MODES: frozenset[bytes] = frozenset({b"100644", b"100755"})
+
 _HOME_PATH_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"(?<![A-Za-z0-9_.-])"
@@ -106,14 +110,21 @@ _SKILL_REF_RE = re.compile(
 _EXTERNAL_SCHEMES = ("http://", "https://", "mailto:")
 
 
+@dataclass(frozen=True)
+class _RepoInventory:
+    rel_paths: list[str]
+    staged_symlinks: set[str]
+    staged_blobs: dict[str, str]
+    differing_staged_paths: set[str]
+
+
 def _clean_git_env() -> dict[str, str]:
     """Strip inherited git repo-context variables so git commands target cwd only."""
     return {key: value for key, value in os.environ.items() if key not in _GIT_REPO_ENV_VARS}
 
 
-def _list_repo_files(repo_root: Path) -> tuple[list[str], set[str], list[str]]:
-    """Return sorted candidate POSIX paths, staged symlink paths, and git errors."""
-    git_env = _clean_git_env()
+def _list_repo_files(repo_root: Path, git_env: Mapping[str, str]) -> tuple[_RepoInventory | None, list[str]]:
+    """Collect candidate paths, staged index blobs/symlinks, and index-vs-worktree diffs."""
     list_proc = subprocess.run(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
         cwd=repo_root,
@@ -123,7 +134,7 @@ def _list_repo_files(repo_root: Path) -> tuple[list[str], set[str], list[str]]:
     )
     if list_proc.returncode != 0:
         stderr = list_proc.stderr.decode("utf-8", errors="replace").strip()
-        return [], set(), [f"failed to list repository files via git ls-files: {stderr or list_proc.returncode}"]
+        return None, [f"failed to list repository files via git ls-files: {stderr or list_proc.returncode}"]
 
     raw_entries = [entry for entry in list_proc.stdout.split(b"\x00") if entry]
     rel_paths = sorted({entry.decode("utf-8", errors="surrogateescape") for entry in raw_entries})
@@ -137,22 +148,100 @@ def _list_repo_files(repo_root: Path) -> tuple[list[str], set[str], list[str]]:
     )
     if stage_proc.returncode != 0:
         stderr = stage_proc.stderr.decode("utf-8", errors="replace").strip()
-        return [], set(), [f"failed to inspect git index modes via git ls-files --stage: {stderr or stage_proc.returncode}"]
+        return None, [f"failed to inspect git index modes via git ls-files --stage: {stderr or stage_proc.returncode}"]
 
     staged_symlinks: set[str] = set()
+    staged_blobs: dict[str, str] = {}
     for entry in stage_proc.stdout.split(b"\x00"):
         if not entry or b"\t" not in entry:
             continue
         meta, raw_path = entry.split(b"\t", 1)
-        mode = meta.split(b" ", 1)[0]
+        meta_parts = meta.split(b" ")
+        if len(meta_parts) < 3:
+            continue
+        mode, oid, stage = meta_parts[0], meta_parts[1], meta_parts[2]
+        path_str = raw_path.decode("utf-8", errors="surrogateescape")
         if mode == b"120000":
-            staged_symlinks.add(raw_path.decode("utf-8", errors="surrogateescape"))
+            staged_symlinks.add(path_str)
+        elif mode in _REGULAR_FILE_MODES and stage == b"0":
+            staged_blobs[path_str] = oid.decode("ascii")
 
-    return rel_paths, staged_symlinks, []
+    diff_proc = subprocess.run(
+        ["git", "diff-files", "--name-only", "-z"],
+        cwd=repo_root,
+        env=git_env,
+        capture_output=True,
+        check=False,
+    )
+    if diff_proc.returncode != 0:
+        stderr = diff_proc.stderr.decode("utf-8", errors="replace").strip()
+        return None, [f"failed to compare git index against working tree via git diff-files: {stderr or diff_proc.returncode}"]
+
+    differing_staged_paths = {
+        entry.decode("utf-8", errors="surrogateescape")
+        for entry in diff_proc.stdout.split(b"\x00")
+        if entry
+    }
+
+    return (
+        _RepoInventory(
+            rel_paths=rel_paths,
+            staged_symlinks=staged_symlinks,
+            staged_blobs=staged_blobs,
+            differing_staged_paths=differing_staged_paths,
+        ),
+        [],
+    )
 
 
-def _read_utf8_text(path: Path) -> str | None:
-    raw = path.read_bytes()
+def _read_staged_blobs(
+    repo_root: Path,
+    paths_and_oids: Sequence[tuple[str, str]],
+    git_env: Mapping[str, str],
+) -> tuple[dict[str, bytes], list[str]]:
+    """Batch-read staged blob bytes from git's object database."""
+    if not paths_and_oids:
+        return {}, []
+
+    batch_input = "".join(f"{oid}\n" for _, oid in paths_and_oids).encode("ascii")
+    proc = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=repo_root,
+        env=git_env,
+        input=batch_input,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+        return {}, [f"failed to read staged git blobs via git cat-file --batch: {stderr or proc.returncode}"]
+
+    stream = io.BytesIO(proc.stdout)
+    blobs: dict[str, bytes] = {}
+    errors: list[str] = []
+    for rel_path, oid in paths_and_oids:
+        header = stream.readline()
+        if not header:
+            errors.append(f"{rel_path} (staged): truncated git cat-file output for blob {oid}")
+            break
+        parts = header.rstrip(b"\r\n").split(b" ")
+        if len(parts) != 3 or parts[1] != b"blob":
+            errors.append(
+                f"{rel_path} (staged): unable to read staged blob {oid}: {header.decode('utf-8', errors='replace').strip()}"
+            )
+            continue
+        size = int(parts[2])
+        data = stream.read(size)
+        trailing = stream.read(1)
+        if len(data) != size or trailing != b"\n":
+            errors.append(f"{rel_path} (staged): malformed git cat-file payload for blob {oid}")
+            break
+        blobs[rel_path] = data
+
+    return blobs, errors
+
+
+def _decode_utf8_text(raw: bytes) -> str | None:
     if b"\x00" in raw[:8192]:
         return None
     try:
@@ -174,7 +263,10 @@ def _check_home_paths(
     allowlist: Mapping[str, AbstractSet[str]],
     used_allowlist: set[tuple[str, str]],
     violations: list[str],
+    *,
+    display_path: str | None = None,
 ) -> None:
+    label = display_path or rel_path
     allowed = allowlist.get(rel_path, frozenset())
     for line_no, line in enumerate(text.splitlines(), 1):
         for pattern in _HOME_PATH_PATTERNS:
@@ -184,7 +276,7 @@ def _check_home_paths(
                     used_allowlist.add((rel_path, token))
                 else:
                     violations.append(
-                        f"{rel_path}:{line_no}: unreviewed local home-directory path: {token}"
+                        f"{label}:{line_no}: unreviewed local home-directory path: {token}"
                     )
 
 
@@ -373,10 +465,13 @@ def _check_markdown_links(
     text: str,
     violations: list[str],
     *,
+    display_path: str | None = None,
     skill_name: str | None = None,
     check_skill_md_depth: bool = False,
+    known_index_paths: AbstractSet[str] | None = None,
 ) -> set[tuple[int, str]]:
     """Validate relative Markdown links; return (line_no, normalized_target) flagged for depth."""
+    label = display_path or rel_path
     flagged_depth: set[tuple[int, str]] = set()
     md_path = repo_root / rel_path
     skill_dir = (repo_root / "skills" / skill_name).resolve() if skill_name else None
@@ -389,7 +484,7 @@ def _check_markdown_links(
 
             if rel_target.startswith("/"):
                 violations.append(
-                    f"{rel_path}:{line_no}: broken relative Markdown link (absolute path): {raw_target}"
+                    f"{label}:{line_no}: broken relative Markdown link (absolute path): {raw_target}"
                 )
                 continue
 
@@ -397,13 +492,18 @@ def _check_markdown_links(
 
             if skill_dir is not None and not resolved.is_relative_to(skill_dir):
                 violations.append(
-                    f"{rel_path}:{line_no}: relative Markdown link escapes skills/{skill_name}/: {raw_target}"
+                    f"{label}:{line_no}: relative Markdown link escapes skills/{skill_name}/: {raw_target}"
                 )
                 continue
 
-            if not resolved.is_relative_to(repo_root) or not resolved.exists():
+            target_exists = resolved.is_relative_to(repo_root) and resolved.exists()
+            if not target_exists and known_index_paths is not None and resolved.is_relative_to(repo_root):
+                target_rel = resolved.relative_to(repo_root).as_posix()
+                target_exists = target_rel in known_index_paths
+
+            if not target_exists:
                 violations.append(
-                    f"{rel_path}:{line_no}: broken relative Markdown link: {raw_target}"
+                    f"{label}:{line_no}: broken relative Markdown link: {raw_target}"
                 )
 
             if check_skill_md_depth:
@@ -411,7 +511,7 @@ def _check_markdown_links(
                 parts = posix_target.parts
                 if ".." in parts or len(parts) > 2:
                     violations.append(
-                        f"{rel_path}:{line_no}: SKILL.md reference exceeds one directory level deep: {rel_target}"
+                        f"{label}:{line_no}: SKILL.md reference exceeds one directory level deep: {rel_target}"
                     )
                     flagged_depth.add((line_no, posix_target.as_posix()))
 
@@ -428,10 +528,10 @@ def _unquote_yaml_scalar(value: str) -> str:
     return text
 
 
-def _parse_skill_frontmatter(rel_path: str, text: str) -> tuple[dict[str, str] | None, list[str]]:
+def _parse_skill_frontmatter(display_path: str, text: str) -> tuple[dict[str, str] | None, list[str]]:
     match = _FRONTMATTER_RE.match(text)
     if not match:
-        return None, [f"{rel_path}: missing YAML frontmatter delimited by ---"]
+        return None, [f"{display_path}: missing YAML frontmatter delimited by ---"]
 
     raw_block = match.group(1)
     lines = raw_block.splitlines()
@@ -447,20 +547,20 @@ def _parse_skill_frontmatter(rel_path: str, text: str) -> tuple[dict[str, str] |
             continue
 
         if line[0] in (" ", "\t"):
-            errors.append(f"{rel_path}: unexpected indented frontmatter line: {stripped}")
+            errors.append(f"{display_path}: unexpected indented frontmatter line: {stripped}")
             idx += 1
             continue
 
         key_match = _FRONTMATTER_KEY_RE.match(line)
         if not key_match:
-            errors.append(f"{rel_path}: malformed frontmatter line: {stripped}")
+            errors.append(f"{display_path}: malformed frontmatter line: {stripped}")
             idx += 1
             continue
 
         key = key_match.group(1)
         raw_val = key_match.group(2).strip()
         if key in fields:
-            errors.append(f"{rel_path}: duplicate frontmatter key: {key}")
+            errors.append(f"{display_path}: duplicate frontmatter key: {key}")
 
         idx += 1
         if raw_val in ("|", "|-", "|+", ">", ">-", ">+"):
@@ -509,32 +609,32 @@ def _parse_skill_frontmatter(rel_path: str, text: str) -> tuple[dict[str, str] |
 
 def _check_skill_md(
     skill_name: str,
-    rel_path: str,
+    display_path: str,
     text: str,
     flagged_depth: set[tuple[int, str]],
     violations: list[str],
 ) -> None:
-    fields, parse_errors = _parse_skill_frontmatter(rel_path, text)
+    fields, parse_errors = _parse_skill_frontmatter(display_path, text)
     violations.extend(parse_errors)
     if fields is not None:
         unknown_keys = sorted(set(fields) - CANONICAL_SKILL_FRONTMATTER_KEYS)
         if unknown_keys:
             violations.append(
-                f"{rel_path}: non-canonical Agent Skills frontmatter field(s): {', '.join(unknown_keys)}"
+                f"{display_path}: non-canonical Agent Skills frontmatter field(s): {', '.join(unknown_keys)}"
             )
 
         name_value = fields.get("name", "").strip()
         if name_value != skill_name:
             violations.append(
-                f"{rel_path}: frontmatter name {name_value!r} does not match directory name {skill_name!r}"
+                f"{display_path}: frontmatter name {name_value!r} does not match directory name {skill_name!r}"
             )
 
         description = fields.get("description", "").strip()
         if not description:
-            violations.append(f"{rel_path}: frontmatter description is missing or empty")
+            violations.append(f"{display_path}: frontmatter description is missing or empty")
         elif len(description) > MAX_SKILL_DESCRIPTION_LENGTH:
             violations.append(
-                f"{rel_path}: frontmatter description length {len(description)} exceeds {MAX_SKILL_DESCRIPTION_LENGTH} characters"
+                f"{display_path}: frontmatter description length {len(description)} exceeds {MAX_SKILL_DESCRIPTION_LENGTH} characters"
             )
 
     frontmatter_match = _FRONTMATTER_RE.match(text)
@@ -549,9 +649,48 @@ def _check_skill_md(
             normalized = posix_ref.as_posix()
             if (".." in parts or len(parts) > 2) and (line_no, normalized) not in flagged_depth:
                 violations.append(
-                    f"{rel_path}:{line_no}: SKILL.md reference exceeds one directory level deep: {ref}"
+                    f"{display_path}:{line_no}: SKILL.md reference exceeds one directory level deep: {ref}"
                 )
                 flagged_depth.add((line_no, normalized))
+
+
+def _validate_text_content(
+    repo_root: Path,
+    rel_path: str,
+    display_path: str,
+    text: str,
+    *,
+    skill_name: str | None,
+    is_skill_md: bool,
+    allowlist: Mapping[str, AbstractSet[str]],
+    used_allowlist: set[tuple[str, str]],
+    violations: list[str],
+    known_index_paths: AbstractSet[str] | None = None,
+) -> None:
+    _check_home_paths(
+        rel_path,
+        text,
+        allowlist,
+        used_allowlist,
+        violations,
+        display_path=display_path,
+    )
+
+    if rel_path.endswith(".md") and not any(
+        rel_path.startswith(prefix) for prefix in MARKDOWN_LINK_SKIP_PREFIXES
+    ):
+        flagged_depth = _check_markdown_links(
+            repo_root,
+            rel_path,
+            text,
+            violations,
+            display_path=display_path,
+            skill_name=skill_name,
+            check_skill_md_depth=is_skill_md,
+            known_index_paths=known_index_paths,
+        )
+        if is_skill_md and skill_name is not None:
+            _check_skill_md(skill_name, display_path, text, flagged_depth, violations)
 
 
 def check_repo_hygiene(
@@ -562,21 +701,30 @@ def check_repo_hygiene(
     """Run all repository hygiene checks and return a list of violation strings."""
     repo_root = root.resolve()
     allowlist = DEFAULT_HOME_PATH_ALLOWLIST if home_path_allowlist is None else home_path_allowlist
+    git_env = _clean_git_env()
 
-    rel_paths, staged_symlinks, list_errors = _list_repo_files(repo_root)
-    if list_errors:
+    inventory, list_errors = _list_repo_files(repo_root, git_env)
+    if list_errors or inventory is None:
         return list_errors
 
-    violations: list[str] = []
+    staged_to_fetch = [
+        (rel_path, inventory.staged_blobs[rel_path])
+        for rel_path in sorted(inventory.differing_staged_paths)
+        if rel_path in inventory.staged_blobs
+    ]
+    staged_blob_bytes, blob_errors = _read_staged_blobs(repo_root, staged_to_fetch, git_env)
+
+    violations: list[str] = list(blob_errors)
     used_allowlist: set[tuple[str, str]] = set()
     reported_symlinks: set[str] = set()
     discovered_skills: set[str] = set()
+    indexed_paths = frozenset(inventory.staged_blobs)
 
-    for rel_path in sorted(staged_symlinks):
+    for rel_path in sorted(inventory.staged_symlinks):
         violations.append(f"{rel_path}: disallowed symlink")
         reported_symlinks.add(rel_path)
 
-    for rel_path in rel_paths:
+    for rel_path in inventory.rel_paths:
         if any(rel_path.startswith(prefix) for prefix in TRANSIENT_ARTIFACT_PREFIXES):
             violations.append(f"{rel_path}: tracked or unignored transient working artifact")
 
@@ -584,37 +732,46 @@ def check_repo_hygiene(
         skill_name = parts[1] if len(parts) >= 2 and parts[0] == "skills" else None
         if skill_name is not None:
             discovered_skills.add(skill_name)
+        is_skill_md = skill_name is not None and parts == ("skills", skill_name, "SKILL.md")
 
         full_path = repo_root / rel_path
+        worktree_raw: bytes | None = None
         if full_path.is_symlink():
             if rel_path not in reported_symlinks:
                 violations.append(f"{rel_path}: disallowed symlink")
                 reported_symlinks.add(rel_path)
-            continue
+        elif full_path.is_file():
+            worktree_raw = full_path.read_bytes()
+            worktree_text = _decode_utf8_text(worktree_raw)
+            if worktree_text is not None:
+                _validate_text_content(
+                    repo_root,
+                    rel_path,
+                    rel_path,
+                    worktree_text,
+                    skill_name=skill_name,
+                    is_skill_md=is_skill_md,
+                    allowlist=allowlist,
+                    used_allowlist=used_allowlist,
+                    violations=violations,
+                )
 
-        if not full_path.is_file():
-            continue
-
-        text = _read_utf8_text(full_path)
-        if text is None:
-            continue
-
-        _check_home_paths(rel_path, text, allowlist, used_allowlist, violations)
-
-        if rel_path.endswith(".md") and not any(
-            rel_path.startswith(prefix) for prefix in MARKDOWN_LINK_SKIP_PREFIXES
-        ):
-            is_skill_md = skill_name is not None and parts == ("skills", skill_name, "SKILL.md")
-            flagged_depth = _check_markdown_links(
-                repo_root,
-                rel_path,
-                text,
-                violations,
-                skill_name=skill_name,
-                check_skill_md_depth=is_skill_md,
-            )
-            if is_skill_md and skill_name is not None:
-                _check_skill_md(skill_name, rel_path, text, flagged_depth, violations)
+        staged_raw = staged_blob_bytes.get(rel_path)
+        if staged_raw is not None and staged_raw != worktree_raw:
+            staged_text = _decode_utf8_text(staged_raw)
+            if staged_text is not None:
+                _validate_text_content(
+                    repo_root,
+                    rel_path,
+                    f"{rel_path} (staged)",
+                    staged_text,
+                    skill_name=skill_name,
+                    is_skill_md=is_skill_md,
+                    allowlist=allowlist,
+                    used_allowlist=used_allowlist,
+                    violations=violations,
+                    known_index_paths=indexed_paths,
+                )
 
     for skill_name in sorted(discovered_skills):
         skill_md_rel = f"skills/{skill_name}/SKILL.md"
