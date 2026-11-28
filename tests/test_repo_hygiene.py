@@ -259,6 +259,63 @@ class RepoHygieneGuardrailTest(unittest.TestCase):
             matching = [v for v in violations if "docs/leak.md" in v and "home-directory path" in v]
             self.assertEqual(len(matching), 1, violations)
 
+    def test_rejects_removed_and_ignored_link_target_even_when_present_on_disk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_clean_repo(repo)
+            _git(repo, "rm", "--cached", "-q", "skills/demo-skill/references/guide.md")
+            (repo / ".gitignore").write_text("skills/demo-skill/references/guide.md\n", encoding="utf-8")
+            _git(repo, "add", ".gitignore")
+            self.assertTrue((repo / "skills/demo-skill/references/guide.md").is_file())
+
+            violations = hygiene.check_repo_hygiene(repo, home_path_allowlist={})
+            matching = [
+                v
+                for v in violations
+                if "skills/demo-skill/SKILL.md" in v and "references/guide.md" in v
+            ]
+            self.assertEqual(len(matching), 1, violations)
+
+    def test_rejects_staged_markdown_linking_to_unstaged_file_until_staged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_clean_repo(repo)
+            (repo / "docs/new-note.md").write_text("# New note\n", encoding="utf-8")
+            (repo / "docs/guide.md").write_text(
+                "# Guide\n\nSee [New](new-note.md) and [README](../README.md).\n",
+                encoding="utf-8",
+            )
+            _git(repo, "add", "docs/guide.md")
+
+            violations = hygiene.check_repo_hygiene(repo, home_path_allowlist={})
+            self.assertTrue(
+                any("docs/guide.md (staged)" in v and "new-note.md" in v for v in violations),
+                violations,
+            )
+
+            _git(repo, "add", "docs/new-note.md")
+            self.assertEqual(hygiene.check_repo_hygiene(repo, home_path_allowlist={}), [])
+
+    def test_allows_relative_directory_links_and_deduplicates_identical_broken_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_clean_repo(repo)
+            (repo / "README.md").write_text(
+                "# Demo\n\nSee [Docs dir](docs/), [Docs](docs), and [Guide](docs/guide.md).\n",
+                encoding="utf-8",
+            )
+            _git(repo, "add", "README.md")
+            self.assertEqual(hygiene.check_repo_hygiene(repo, home_path_allowlist={}), [])
+
+            (repo / "README.md").write_text(
+                "# Demo\n\nSee [Missing](docs/nope.md).\n",
+                encoding="utf-8",
+            )
+            _git(repo, "add", "README.md")
+            violations = hygiene.check_repo_hygiene(repo, home_path_allowlist={})
+            matching = [v for v in violations if "README.md" in v and "docs/nope.md" in v]
+            self.assertEqual(len(matching), 1, violations)
+
     def test_rejects_tracked_transient_working_artifacts(self):
         transient_paths = (
             "docs/plans/2026-01-01-plan.md",

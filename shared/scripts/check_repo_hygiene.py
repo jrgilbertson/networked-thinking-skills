@@ -118,6 +118,47 @@ class _RepoInventory:
     differing_staged_paths: set[str]
 
 
+@dataclass(frozen=True)
+class _PathInventory:
+    files: frozenset[str]
+    dirs: frozenset[str]
+
+    def contains(self, rel_posix: str, *, directory_only: bool = False) -> bool:
+        if directory_only:
+            return rel_posix in self.dirs
+        return rel_posix in self.files or rel_posix in self.dirs
+
+
+def _build_path_inventory(paths: AbstractSet[str]) -> _PathInventory:
+    files = frozenset(paths)
+    dirs: set[str] = set()
+    if files:
+        dirs.add("")
+    for rel_path in files:
+        for parent in PurePosixPath(rel_path).parents:
+            parent_str = parent.as_posix()
+            if parent_str != ".":
+                dirs.add(parent_str)
+    return _PathInventory(files=files, dirs=frozenset(dirs))
+
+
+def _resolve_repo_relative_posix(source_rel_path: str, rel_target: str) -> str | None:
+    """Resolve rel_target relative to source_rel_path within the repo; None if it escapes."""
+    parts = list(PurePosixPath(source_rel_path).parent.parts)
+    if parts == ["."]:
+        parts = []
+    for segment in PurePosixPath(rel_target).parts:
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if not parts:
+                return None
+            parts.pop()
+        else:
+            parts.append(segment)
+    return "/".join(parts)
+
+
 def _clean_git_env() -> dict[str, str]:
     """Strip inherited git repo-context variables so git commands target cwd only."""
     return {key: value for key, value in os.environ.items() if key not in _GIT_REPO_ENV_VARS}
@@ -460,21 +501,29 @@ def _extract_relative_target(raw_target: str) -> str | None:
 
 
 def _check_markdown_links(
-    repo_root: Path,
     rel_path: str,
     text: str,
+    target_inventory: _PathInventory,
     violations: list[str],
     *,
     display_path: str | None = None,
     skill_name: str | None = None,
     check_skill_md_depth: bool = False,
-    known_index_paths: AbstractSet[str] | None = None,
+    recorded_keys: set[tuple[int, str]] | None = None,
+    suppress_keys: AbstractSet[tuple[int, str]] | None = None,
 ) -> set[tuple[int, str]]:
-    """Validate relative Markdown links; return (line_no, normalized_target) flagged for depth."""
+    """Validate relative Markdown links against target_inventory."""
     label = display_path or rel_path
     flagged_depth: set[tuple[int, str]] = set()
-    md_path = repo_root / rel_path
-    skill_dir = (repo_root / "skills" / skill_name).resolve() if skill_name else None
+    skill_prefix = f"skills/{skill_name}" if skill_name else None
+
+    def _emit(line_no: int, message: str) -> None:
+        key = (line_no, message)
+        if suppress_keys is not None and key in suppress_keys:
+            return
+        violations.append(f"{label}:{line_no}: {message}")
+        if recorded_keys is not None:
+            recorded_keys.add(key)
 
     for line_no, line in _iter_non_fenced_lines(text):
         for raw_target in _extract_markdown_link_targets(line):
@@ -483,36 +532,30 @@ def _check_markdown_links(
                 continue
 
             if rel_target.startswith("/"):
-                violations.append(
-                    f"{label}:{line_no}: broken relative Markdown link (absolute path): {raw_target}"
-                )
+                _emit(line_no, f"broken relative Markdown link (absolute path): {raw_target}")
                 continue
 
-            resolved = (md_path.parent / rel_target).resolve()
+            resolved_rel = _resolve_repo_relative_posix(rel_path, rel_target)
 
-            if skill_dir is not None and not resolved.is_relative_to(skill_dir):
-                violations.append(
-                    f"{label}:{line_no}: relative Markdown link escapes skills/{skill_name}/: {raw_target}"
+            if skill_prefix is not None:
+                in_skill = resolved_rel is not None and (
+                    resolved_rel == skill_prefix or resolved_rel.startswith(skill_prefix + "/")
                 )
-                continue
+                if not in_skill:
+                    _emit(line_no, f"relative Markdown link escapes skills/{skill_name}/: {raw_target}")
+                    continue
 
-            target_exists = resolved.is_relative_to(repo_root) and resolved.exists()
-            if not target_exists and known_index_paths is not None and resolved.is_relative_to(repo_root):
-                target_rel = resolved.relative_to(repo_root).as_posix()
-                target_exists = target_rel in known_index_paths
-
-            if not target_exists:
-                violations.append(
-                    f"{label}:{line_no}: broken relative Markdown link: {raw_target}"
-                )
+            if resolved_rel is None or not target_inventory.contains(
+                resolved_rel,
+                directory_only=rel_target.endswith("/"),
+            ):
+                _emit(line_no, f"broken relative Markdown link: {raw_target}")
 
             if check_skill_md_depth:
                 posix_target = PurePosixPath(rel_target)
                 parts = posix_target.parts
                 if ".." in parts or len(parts) > 2:
-                    violations.append(
-                        f"{label}:{line_no}: SKILL.md reference exceeds one directory level deep: {rel_target}"
-                    )
+                    _emit(line_no, f"SKILL.md reference exceeds one directory level deep: {rel_target}")
                     flagged_depth.add((line_no, posix_target.as_posix()))
 
     return flagged_depth
@@ -654,18 +697,25 @@ def _check_skill_md(
                 flagged_depth.add((line_no, normalized))
 
 
+def _is_checked_markdown(rel_path: str) -> bool:
+    return rel_path.endswith(".md") and not any(
+        rel_path.startswith(prefix) for prefix in MARKDOWN_LINK_SKIP_PREFIXES
+    )
+
+
 def _validate_text_content(
-    repo_root: Path,
     rel_path: str,
     display_path: str,
     text: str,
+    target_inventory: _PathInventory,
     *,
     skill_name: str | None,
     is_skill_md: bool,
     allowlist: Mapping[str, AbstractSet[str]],
     used_allowlist: set[tuple[str, str]],
     violations: list[str],
-    known_index_paths: AbstractSet[str] | None = None,
+    recorded_link_keys: set[tuple[int, str]] | None = None,
+    suppress_link_keys: AbstractSet[tuple[int, str]] | None = None,
 ) -> None:
     _check_home_paths(
         rel_path,
@@ -676,18 +726,17 @@ def _validate_text_content(
         display_path=display_path,
     )
 
-    if rel_path.endswith(".md") and not any(
-        rel_path.startswith(prefix) for prefix in MARKDOWN_LINK_SKIP_PREFIXES
-    ):
+    if _is_checked_markdown(rel_path):
         flagged_depth = _check_markdown_links(
-            repo_root,
             rel_path,
             text,
+            target_inventory,
             violations,
             display_path=display_path,
             skill_name=skill_name,
             check_skill_md_depth=is_skill_md,
-            known_index_paths=known_index_paths,
+            recorded_keys=recorded_link_keys,
+            suppress_keys=suppress_link_keys,
         )
         if is_skill_md and skill_name is not None:
             _check_skill_md(skill_name, display_path, text, flagged_depth, violations)
@@ -714,11 +763,20 @@ def check_repo_hygiene(
     ]
     staged_blob_bytes, blob_errors = _read_staged_blobs(repo_root, staged_to_fetch, git_env)
 
+    worktree_files = {
+        rel_path
+        for rel_path in inventory.rel_paths
+        if not (repo_root / rel_path).is_symlink() and (repo_root / rel_path).is_file()
+    }
+    worktree_inventory = _build_path_inventory(worktree_files)
+    staged_inventory = _build_path_inventory(frozenset(inventory.staged_blobs))
+    inventories_differ = worktree_inventory.files != staged_inventory.files
+
     violations: list[str] = list(blob_errors)
     used_allowlist: set[tuple[str, str]] = set()
     reported_symlinks: set[str] = set()
-    discovered_skills: set[str] = set()
-    indexed_paths = frozenset(inventory.staged_blobs)
+    worktree_skills: set[str] = set()
+    indexed_skills: set[str] = set()
 
     for rel_path in sorted(inventory.staged_symlinks):
         violations.append(f"{rel_path}: disallowed symlink")
@@ -731,11 +789,16 @@ def check_repo_hygiene(
         parts = PurePosixPath(rel_path).parts
         skill_name = parts[1] if len(parts) >= 2 and parts[0] == "skills" else None
         if skill_name is not None:
-            discovered_skills.add(skill_name)
+            if rel_path in worktree_inventory.files:
+                worktree_skills.add(skill_name)
+            if rel_path in staged_inventory.files:
+                indexed_skills.add(skill_name)
         is_skill_md = skill_name is not None and parts == ("skills", skill_name, "SKILL.md")
 
         full_path = repo_root / rel_path
         worktree_raw: bytes | None = None
+        worktree_text: str | None = None
+        worktree_link_keys: set[tuple[int, str]] = set()
         if full_path.is_symlink():
             if rel_path not in reported_symlinks:
                 violations.append(f"{rel_path}: disallowed symlink")
@@ -745,15 +808,16 @@ def check_repo_hygiene(
             worktree_text = _decode_utf8_text(worktree_raw)
             if worktree_text is not None:
                 _validate_text_content(
-                    repo_root,
                     rel_path,
                     rel_path,
                     worktree_text,
+                    worktree_inventory,
                     skill_name=skill_name,
                     is_skill_md=is_skill_md,
                     allowlist=allowlist,
                     used_allowlist=used_allowlist,
                     violations=violations,
+                    recorded_link_keys=worktree_link_keys,
                 )
 
         staged_raw = staged_blob_bytes.get(rel_path)
@@ -761,22 +825,45 @@ def check_repo_hygiene(
             staged_text = _decode_utf8_text(staged_raw)
             if staged_text is not None:
                 _validate_text_content(
-                    repo_root,
                     rel_path,
                     f"{rel_path} (staged)",
                     staged_text,
+                    staged_inventory,
                     skill_name=skill_name,
                     is_skill_md=is_skill_md,
                     allowlist=allowlist,
                     used_allowlist=used_allowlist,
                     violations=violations,
-                    known_index_paths=indexed_paths,
+                    suppress_link_keys=worktree_link_keys,
                 )
+        elif (
+            inventories_differ
+            and rel_path in staged_inventory.files
+            and _is_checked_markdown(rel_path)
+            and worktree_text is not None
+        ):
+            _check_markdown_links(
+                rel_path,
+                worktree_text,
+                staged_inventory,
+                violations,
+                display_path=f"{rel_path} (staged)",
+                skill_name=skill_name,
+                check_skill_md_depth=False,
+                suppress_keys=worktree_link_keys,
+            )
 
-    for skill_name in sorted(discovered_skills):
+    missing_worktree_skill_mds: set[str] = set()
+    for skill_name in sorted(worktree_skills):
         skill_md_rel = f"skills/{skill_name}/SKILL.md"
-        if not (repo_root / skill_md_rel).is_file():
+        if skill_md_rel not in worktree_inventory.files:
             violations.append(f"{skill_md_rel}: missing required SKILL.md")
+            missing_worktree_skill_mds.add(skill_md_rel)
+
+    for skill_name in sorted(indexed_skills):
+        skill_md_rel = f"skills/{skill_name}/SKILL.md"
+        if skill_md_rel not in staged_inventory.files and skill_md_rel not in missing_worktree_skill_mds:
+            violations.append(f"{skill_md_rel} (staged): missing required SKILL.md")
 
     for rel_path in sorted(allowlist):
         for literal in sorted(allowlist[rel_path]):
