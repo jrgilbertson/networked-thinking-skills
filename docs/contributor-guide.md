@@ -37,7 +37,7 @@ trusting it. Preserve the actual inputs, outputs, and grading evidence so a
 result can be inspected and reproduced. See
 [Hamel's evals FAQ](https://hamel.dev/blog/posts/evals-faq/).
 
-Evals and batch model runs require approval under AGENTS.md. Automated tests
+Get explicit approval before running evals or batch model runs. Automated tests
 mock model calls. The vault-audit judgment collector is runtime functionality,
 separate from the behavioral eval harness.
 
@@ -69,10 +69,8 @@ contract that changed, and document why.
 
 ## Model-led audit contracts
 
-Version 0.3.0 makes unscored inventory the default review input and publishes one recommendation-first Markdown report.
-Package 0.4.0 adds report-only recovery, stable item/action identity, visible outcome history, and guarded direct-directory publication. The Markdown review format is 1.0.0; hidden data is limited to IDs and format information.
-Current inventory is 1.0.0, result/manifest 2.0.0, stored judgment 3.0.0 and prompt 2.0.0.
-Doctrine 1.0.8 and rubric 1.0.4 retain their existing note rules, finding losses and quality bands.
+Model-led audits use unscored inventory as the default review input and publish one recommendation-first Markdown report with report-only recovery, stable item/action identity, visible outcome history, and guarded direct-directory publication (hidden markers are limited to IDs and format information).
+See [`pyproject.toml`](../pyproject.toml) (`[project].version` and `[tool.networked-thinking]`) for the current package, schema, inventory, stored-judgment, report-format, doctrine, rubric, and prompt versions, and [`CHANGELOG.md`](../CHANGELOG.md) for the release history and contract changes behind each bump.
 The historical engine keeps its original schema/prompt labels and compatibility entry points; do not relabel or rewrite stored audits.
 
 Canonical runtime changes belong under `shared/`; update the sync manifest when adding files and regenerate the installable skill.

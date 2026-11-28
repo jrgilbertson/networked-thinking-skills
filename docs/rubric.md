@@ -69,4 +69,6 @@ learners may need cards that look unnecessary outside their domain.
 - Use quality scores only for reviewed notes; exact checks can independently raise action priority.
 - Use dimension scores as diagnostics for what kind of edit is needed.
 - Use findings and recommendations to choose a remediation mode.
-- Use the JSONL row and manifest as the durable audit record.
+- Use the Markdown audit report as the durable review record for model-led audits;
+  JSONL rows and manifests remain optional supporting evidence or historical
+  deterministic artifacts.

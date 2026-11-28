@@ -40,11 +40,12 @@ The durable correction separates three decisions:
    Definition-Analogy-Example (DAE), useful connections, sourcing when
    appropriate, and factual-risk review for check-worthy claims.
 
-The canonical doctrine states these boundaries directly
-(`shared/references/doctrine.md:24`, `shared/references/doctrine.md:29`) and makes recall orientation neutral rather
-than defective (`shared/references/doctrine.md:33`). The authoring workflow
-carries the same distinction into nearby-topic scanning and note creation
-(`skills/atomic-note/SKILL.md:27`, `skills/atomic-note/SKILL.md:83`).
+The canonical doctrine states these boundaries directly and makes recall
+orientation neutral rather than defective (`shared/references/doctrine.md`,
+section `## Learner Purpose and Structure Notes`). The authoring workflow
+carries the same distinction into source reading, nearby-topic scanning, and
+recall selection (`skills/atomic-note/SKILL.md`, section `## Workflow`, steps
+1–3).
 
 ## Guidance
 
@@ -53,32 +54,41 @@ level.
 
 - Preserve the learner's conceptual, factual-recall, trivia, or mixed purpose.
   Do not silently reinterpret a broad topic as valuable only when it yields an
-  analytical framework (`shared/references/doctrine.md:24`).
+  analytical framework (`shared/references/doctrine.md`, section
+  `## Learner Purpose and Structure Notes`).
 - Treat a Structure Note as a navigation hub. Its breadth is not evidence that
   it should be split or rewritten as one atomic concept; the one-concept and
-  DAE rules belong to its Atomic Notes (`shared/references/doctrine.md:29`,
-  `skills/atomic-note/SKILL.md:31`).
+  DAE rules belong to its Atomic Notes (`shared/references/doctrine.md`,
+  section `## Learner Purpose and Structure Notes`; `skills/atomic-note/SKILL.md`,
+  section `## Workflow`, step 2: **Scan nearby topics**).
 - Keep recall-oriented Atomic Notes fully atomic. Each covers one concept in
   DAE form, connects to the surrounding network, and sources factual claims
-  when appropriate (`shared/references/doctrine.md:33`). Check empirical,
-  causal, current, source-attributed, and other check-worthy claims through the
-  existing `factual_risk` contract (`shared/references/audit-rubric.md:55`).
+  when appropriate (`shared/references/doctrine.md`, section
+  `## Learner Purpose and Structure Notes`). Check empirical, causal, current,
+  source-attributed, and other check-worthy claims through the existing
+  `factual_risk` contract (`shared/references/audit-rubric.md`, `factual_risk`
+  definition).
 - Keep Anki optional and learner-specific. An explicit wish to practice a fact
   is positive evidence of memorization utility, but it neither requires a card
   nor justifies turning every available fact into one
-  (`shared/references/doctrine.md:36`, `skills/atomic-note/SKILL.md:45`).
+  (`shared/references/doctrine.md`, section
+  `## Learner Purpose and Structure Notes`; `skills/atomic-note/SKILL.md`,
+  section `## Workflow`, step 3: **Choose the note and recall purpose**).
 - Apply `anki_yagni` to unclear learner utility, not merely to recall-oriented
   content. Explicit factual-recall or trivia intent is not by itself a reason
   to emit the finding; learner judgment remains required before removing Anki
-  (`shared/references/audit-rubric.md:39`). The model prompt repeats this
-  constraint (`shared/references/model-judgment-prompt.md:63`).
+  (`shared/references/audit-rubric.md`, `anki_yagni` definition). The model
+  prompt repeats this constraint (`shared/references/model-judgment-prompt.md`,
+  section `## Scoring Contract`).
 
 When these semantics change, update the whole contract surface deliberately.
 Issue #22 changes doctrine, rubric, and prompt behavior, so those three
 contracts receive independent patch bumps while the schema remains unchanged
-(`pyproject.toml:11`, `shared/scripts/audit_engine.py:23`). Canonical sources
-remain under `shared/`; synchronize the checked-in installable copies rather
-than hand-editing generated artifacts (`shared/scripts/sync_skill_artifacts.py:133`).
+(`[tool.networked-thinking]` in `pyproject.toml`; `DOCTRINE_VERSION`,
+`RUBRIC_VERSION`, and `PROMPT_VERSION` in `shared/scripts/audit_engine.py`).
+Canonical sources remain under `shared/`; synchronize the checked-in
+installable copies rather than hand-editing generated artifacts
+(`sync_artifacts()` in `shared/scripts/sync_skill_artifacts.py`).
 
 ## Why This Matters
 
@@ -99,9 +109,12 @@ these instructions has not been established by a reproducible behavioral eval.
 The synthetic fixture encodes
 the intended hub scope, child atomicity, sourcing, Anki decision, and absence of
 a recall-orientation penalty
-(`tests/fixtures/atomic-note-skill/recall-friendly-structure-note.json:6`). The
-contract test checks those properties and required guidance in the canonical
-doctrine and installed skill (`tests/test_atomic_note_skill_examples.py:47`).
+(`expected` in `tests/fixtures/atomic-note-skill/recall-friendly-structure-note.json`).
+The contract test checks those properties and required guidance in the canonical
+doctrine and installed skill
+(`AtomicNoteSkillContractTest.test_guidance_supports_recall_friendly_structure_notes`
+and `test_fake_mythology_structure_example_preserves_recall_goal_and_quality_bar`
+in `tests/test_atomic_note_skill_examples.py`).
 These checks validate fixtures and instructions, not an agent's execution of
 the workflow.
 

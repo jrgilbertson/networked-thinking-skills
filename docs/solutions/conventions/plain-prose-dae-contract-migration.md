@@ -2,7 +2,7 @@
 title: Plain-Prose DAE Contract Migrations Need Parser, Fixture, and Version Alignment
 date: 2026-07-03
 last_updated: 2026-07-03
-category: docs/solutions/conventions
+category: conventions
 module: networked-thinking atomic-note audit
 problem_type: convention
 component: tooling

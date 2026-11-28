@@ -1,7 +1,7 @@
 ---
 title: Runner Adapters Keep Model Judgment Collection Contracts Shared
 date: 2026-07-06
-category: docs/solutions/architecture-patterns
+category: architecture-patterns
 module: networked-thinking atomic-note audit
 problem_type: architecture_pattern
 component: tooling
