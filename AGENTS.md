@@ -1,113 +1,54 @@
 # AGENTS.md
 
-This is the canonical project instruction file. Codex and Claude Code read
-`AGENTS.md` natively.
+Canonical project instructions for agents in this repo (Claude Code, Codex, Antigravity).
 
 ## Project Context
 
-This repo packages agent skills and deterministic Python helpers for Networked
-Thinking atomic notes in Obsidian vaults.
+This public repo packages three standalone Obsidian skills and Python helpers for
+Networked Thinking: `skills/atomic-note`, `skills/atomic-note-audit`, and
+`skills/managing-obsidian-tasks`.
 
-- Start with read-only audit workflows before remediation.
-- Treat remediation as potentially destructive: it can edit, split, relink,
+- Start with read-only audits before remediation; remediation can edit, split, relink,
   move, or delete vault files.
-- Use Obsidian-aware tooling for vault mutations. Do not fall back to raw
-  filesystem writes for app-context operations.
+- Use Obsidian-aware tooling (`obsidian_cli.py`, `ObsidianAdapter`, or the official
+  Obsidian CLI) for app-context operations; never fall back to raw filesystem I/O.
+- Get user approval before live evals or batch model runs; tests mock model/app calls.
 
 ## Source Of Truth
 
-- `shared/` is the canonical development source for generated runtime
-  references, schemas, and helper scripts.
-- `skills/atomic-note` and `skills/atomic-note-audit` are checked-in,
-  self-contained installable skill directories. Shared files such as
-  `doctrine.md` and `remediation-context.md` appear in both as generated
-  copies so each skill can install alone; edit only under `shared/`, then sync.
-  Recommend installing both skills for full authoring-plus-audit workflows.
-- When changing generated skill-local references, schemas, or scripts, edit the
-  corresponding file under `shared/` first, then run:
+- `shared/` is canonical for generated references, schemas, and scripts; edit only there,
+  never in `skills/atomic-note`, `skills/atomic-note-audit`, or `skills/managing-obsidian-tasks`.
+- After editing `shared/`, sync with `python3 -m shared.scripts.sync_skill_artifacts`
+  and verify with `--check`.
+- Recommend installing `atomic-note` and `atomic-note-audit` together for full
+  authoring-plus-audit workflows.
 
-```bash
-python3 -m shared.scripts.sync_skill_artifacts
-```
+## Reference Docs
 
-- Verify generated artifacts are in sync before finishing:
+- [CODING_STANDARDS.md](CODING_STANDARDS.md): Python stdlib, skill import isolation, Obsidian
+  transport/path safety, schema/runner contracts, synthetic tests; read before editing code.
+- [docs/contributor-guide.md](docs/contributor-guide.md): dev loop, eval gate, SemVer contracts,
+  privacy policy, package checks; read before changing contracts, evals, or docs.
+- [CONCEPTS.md](CONCEPTS.md): shared domain vocabulary; read when orienting to terms.
+- [docs/solutions/](docs/solutions/): documented fixes, conventions, and patterns
+  (`module`, `tags`, `problem_type`); search before changing documented areas.
 
-```bash
-python3 -m shared.scripts.sync_skill_artifacts --check
-```
+## Private and generated artifacts
 
-## Privacy And Fixtures
+- Never commit real Obsidian vault notes, attachments, or private user material; keep
+  public tests, fixtures, examples, and goldens synthetic.
+- Write generated user or audit outputs (raw prompts, runner logs, evidence, draft
+  reports) to per-run temporary directories outside this working directory.
+- Inspect `git status` and untracked paths before staging or committing to confirm no
+  private, personal, or vault-derived material is included.
 
-- Never commit real Obsidian vault notes, names, highlights, meeting notes,
-  attachments, or private user material.
-- Tests, examples, docs, prompts, thresholds, and golden outputs must use
-  synthetic reusable fixtures only.
-- Use `shared.scripts.make_fixture_vault` and `tests/fixtures/tiny-vault` for
-  examples.
-- Keep golden outputs under `tests/golden` deterministic and reproducible.
+## Working artifacts
 
-## Development Checks
+- Keep plans, brainstorms, ideation notes, and local reports in `.gitignore`-d transient
+  paths (`/docs/plans/`, `/docs/brainstorms/`, `/docs/reports/`, etc.), never committed.
 
-Run the pre-commit check before finishing a change:
+## Verification
 
 ```bash
 lefthook run pre-commit --force --no-auto-install
 ```
-
-The hook currently runs:
-
-```bash
-env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
-python3 -m shared.scripts.validate_jsonl tests/golden/fixture-audit.jsonl
-python3 -m shared.scripts.sync_skill_artifacts --check
-```
-
-For focused work, run the relevant command directly, then run the full
-pre-commit check before handoff.
-
-## Documentation And Contracts
-
-- `docs/solutions/` is the searchable knowledge store for documented fixes,
-  conventions, workflow patterns, and decisions, organized by category with
-  YAML frontmatter (`module`, `tags`, `problem_type`); relevant when
-  implementing or debugging in documented areas.
-- `CONCEPTS.md` defines shared project vocabulary for Networked Thinking
-  entities, named processes, and status concepts; relevant when orienting to
-  domain language.
-- Update docs when behavior, schemas, prompts, install paths, or user workflows
-  change.
-- Use SemVer for package and contract versions.
-- Treat package, schema, doctrine, rubric, and prompt versions as separate
-  contracts; bump only the contract that actually changed and document why.
-
-## Tooling Notes
-
-- Prefer `rg`/`rg --files` for searching.
-- Stage only intentional files. Ignore local caches such as `__pycache__`.
-- `uv.lock` is ignored intentionally: repo validation uses the documented
-  `python3`/`lefthook` commands, and `uv run` may create a local project
-  lockfile when used ad hoc.
-- Keep changes small and preserve deterministic outputs.
-
-<!-- BEGIN COMPOUND CODEX TOOL MAP -->
-## Compound Codex Tool Mapping (Claude Compatibility)
-
-This section maps Claude Code plugin tool references to Codex behavior.
-Only this block is managed automatically.
-
-Tool mapping:
-- Read: use shell reads (cat/sed) or rg
-- Write: create files via shell redirection or apply_patch
-- Edit/MultiEdit: use apply_patch
-- Bash: use shell_command
-- Grep: use rg (fallback: grep)
-- Glob: use rg --files or find
-- LS: use ls via shell_command
-- WebFetch/WebSearch: use curl or Context7 for library docs
-- AskUserQuestion/Question: present choices as a numbered list in chat and wait for a reply number. For multi-select (multiSelect: true), accept comma-separated numbers. Never skip or auto-configure — always wait for the user's response before proceeding.
-- Task (subagent dispatch) / Subagent / Parallel: run sequentially in main thread; use multi_tool_use.parallel for tool calls
-- TaskCreate/TaskUpdate/TaskList/TaskGet/TaskStop/TaskOutput (Claude Code task-tracking, current): use update_plan (Codex's task-tracking primitive)
-- TodoWrite/TodoRead (Claude Code task-tracking, legacy — deprecated, replaced by Task* tools): use update_plan
-- Skill: open the referenced SKILL.md and follow it
-- ExitPlanMode: ignore
-<!-- END COMPOUND CODEX TOOL MAP -->
