@@ -4,10 +4,11 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from shared.scripts.sync_skill_artifacts import find_stale_shared_references
+from shared.scripts.sync_skill_artifacts import ARTIFACT_SPECS, find_stale_shared_references
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPT_REF_PATTERN = re.compile(r"(?<![/\w.-])scripts/([A-Za-z0-9_./-]+\.py)\b")
 
 
 SKILL_REFERENCES = {
@@ -105,18 +106,48 @@ class SkillIntegrityTest(unittest.TestCase):
                 text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
                 self._assert_required_references_exist(skill_dir, text, skill)
 
-    def test_shared_references_exist(self):
-        for name in [
-            "task-contract.md",
-            "doctrine.md",
-            "audit-rubric.md",
-            "model-judgment-prompt.md",
-            "model-judgment-workflow.md",
-            "remediation-context.md",
-            "install-matrix.md",
-        ]:
-            with self.subTest(reference=name):
-                self.assertTrue((ROOT / "shared/references" / name).exists())
+    def test_shared_references_and_schemas_match_artifact_specs(self):
+        groups = (
+            (
+                "references",
+                ROOT / "shared/references",
+                {name for spec in ARTIFACT_SPECS.values() for name in spec.references},
+            ),
+            (
+                "schemas",
+                ROOT / "shared/schemas",
+                {name for spec in ARTIFACT_SPECS.values() for name in spec.schemas},
+            ),
+        )
+        for group_name, source_dir, declared in groups:
+            with self.subTest(group=group_name):
+                on_disk = {
+                    path.name
+                    for path in source_dir.iterdir()
+                    if path.is_file() and not path.name.startswith(".")
+                }
+                self.assertTrue(declared, f"No shared {group_name} declared in ARTIFACT_SPECS")
+                self.assertEqual(on_disk, declared)
+                for name in sorted(declared):
+                    self.assertTrue((source_dir / name).is_file(), f"Missing {source_dir / name}")
+
+    def test_atomic_note_audit_referenced_scripts_ship_with_skill(self):
+        skill_dir = ROOT / "skills/atomic-note-audit"
+        scripts_dir = (skill_dir / "scripts").resolve()
+        markdown_paths = [
+            skill_dir / "SKILL.md",
+            *sorted((skill_dir / "references").rglob("*.md")),
+        ]
+        referenced_count = 0
+        for path in markdown_paths:
+            text = path.read_text(encoding="utf-8")
+            for script_rel in sorted(set(SCRIPT_REF_PATTERN.findall(text))):
+                referenced_count += 1
+                with self.subTest(doc=str(path.relative_to(ROOT)), script=f"scripts/{script_rel}"):
+                    target = (scripts_dir / script_rel).resolve()
+                    self.assertTrue(target.is_relative_to(scripts_dir))
+                    self.assertTrue(target.is_file(), f"Missing shipped script scripts/{script_rel}")
+        self.assertGreater(referenced_count, 0)
 
     def test_install_matrix_documents_self_contained_skill_layout(self):
         text = (ROOT / "shared/references/install-matrix.md").read_text(encoding="utf-8")
