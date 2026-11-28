@@ -11,5 +11,7 @@ pre-commit:
       run: python3 -m shared.scripts.sync_skill_artifacts --check
     repo-hygiene:
       run: env PYTHONDONTWRITEBYTECODE=1 python3 -m shared.scripts.check_repo_hygiene
+    changelog-fragments:
+      run: env PYTHONDONTWRITEBYTECODE=1 python3 -m shared.scripts.changelog_rollup --check
     secrets:
       run: gitleaks dir --redact --no-banner --no-color .

@@ -36,6 +36,9 @@ jobs:
       - name: Run repo hygiene checks
         run: python3 -m shared.scripts.check_repo_hygiene
 
+      - name: Validate changelog fragments
+        run: python3 -m shared.scripts.changelog_rollup --check
+
       - name: Scan repository for secrets
         env:
           GITLEAKS_VERSION: "8.30.1"
