@@ -8,6 +8,9 @@ fixtures only.
 
 - Run tests before and after behavior changes.
 - Update docs when behavior, schemas, prompts, or install paths change.
+- Add notable changelog entries as fragments under `changelog.d/` instead of
+  editing [`CHANGELOG.md`](../CHANGELOG.md) directly; see
+  [`changelog.d/README.md`](../changelog.d/README.md) for naming and rollup commands.
 - Keep generated fixture outputs deterministic when they are committed.
 - Stage only intentional files. Ignore local caches such as `__pycache__`.
 - `uv.lock` is ignored intentionally. Use the documented `lefthook`/`python3`
