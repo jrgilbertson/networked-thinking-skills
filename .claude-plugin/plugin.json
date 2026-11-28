@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "name": "networked-thinking-skills",
-  "version": "0.2.0",
+  "version": "0.4.2",
   "description": "Agent Skills for Networked Thinking notes and tasks in Obsidian vaults.",
   "license": "MIT",
   "repository": "https://github.com/jrgilbertson/networked-thinking-skills",

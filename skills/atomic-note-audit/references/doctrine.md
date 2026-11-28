@@ -110,11 +110,10 @@ and a first word with no letter to capitalize, such as a numeral or a URL
 
 ## Naming Alignment
 
-The repository's `scripts/make_fixture_vault.py` maintains the synthetic
-Atomic Note Template and its checked-in tiny-vault copy. Its `concept_title`
-placeholder supplies YAML title/H1; `definition_sentence` supplies the opening
-DAE sentence and the timestamped filename without its final period. These are
-illustrative placeholders, not an installed live-vault template engine.
+In the synthetic Atomic Note Template, the `concept_title` placeholder supplies
+YAML title/H1, and `definition_sentence` supplies the opening DAE sentence and
+the timestamped filename without its final period. These are illustrative
+placeholders, not an installed live-vault template engine.
 
 Atomic notes use two separate matching pairs:
 
