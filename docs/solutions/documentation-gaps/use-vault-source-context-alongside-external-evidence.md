@@ -1,6 +1,7 @@
 ---
 title: Use Vault Source Context Alongside External Evidence
 date: 2026-11-05
+category: documentation-gaps
 module: networked-thinking atomic-note authoring and audit
 problem_type: documentation_gap
 tags: [atomic-notes, source-context, references, attribution, factual-review]

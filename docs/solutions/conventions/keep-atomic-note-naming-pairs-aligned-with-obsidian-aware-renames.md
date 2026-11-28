@@ -81,40 +81,38 @@ filename can remain exact. Do not silently delete or replace the character.
 When an existing comparison finds filename drift, route it through the
 rename workflow even if the requested content improvement leaves the Definition
 unchanged. When an improvement would introduce drift, treat the content edit
-and rename as one approved operation:
+and rename as one approved operation (see `shared/references/remediation-context.md`,
+section `## Improve In Place`):
 
 - Derive the new filename, validate it, and preview the content and filename
-  changes together (`shared/references/remediation-context.md:57`).
+  changes together.
 - Obtain explicit rename approval before applying either change. If approval is
   denied, retain the original Definition or redraft it to remain aligned; never
-  write the new Definition opening by itself and leave a stale filename
-  (`shared/references/remediation-context.md:64`).
+  write the new Definition opening by itself and leave a stale filename.
 - If a stale-only rename is denied, leave the filename unchanged and report the
   remaining mismatch rather than silently treating the note as aligned.
 - Confirm under Obsidian's **Files and links** settings that **Automatically
   update internal links** is enabled. Inspect it through available Obsidian app
   context; if the interface cannot expose it, have the learner inspect the
-  setting and explicitly confirm its state. Stop when it is disabled
-  (`shared/references/remediation-context.md:72`).
+  setting and explicitly confirm its state. Stop when it is disabled.
 - Record representative links or backlinks before mutation, then perform the
   filename change only with the official Obsidian CLI `rename` or `move`
   command through the verified CLI resolver. Never rename the file through the
-  raw filesystem (`shared/references/remediation-context.md:77`).
+  raw filesystem.
 - After mutation, verify both naming pairs, the final path, and the same links
   or backlinks captured before the rename. If the operation partially fails,
   restore the prior state with Obsidian-aware tooling or report the exact
-  recovery state rather than claiming success
-  (`shared/references/remediation-context.md:80`).
+  recovery state rather than claiming success.
 
 Maintain generated artifacts and version metadata as part of the same contract
 change. Canonical generated sources live under `shared/`. The doctrine and
 remediation references synchronize into both installable skill directories,
 while audit-only scripts synchronize into `atomic-note-audit`
-(`shared/scripts/sync_skill_artifacts.py:25`).
+(`ARTIFACT_SPECS` in `shared/scripts/sync_skill_artifacts.py`).
 Because these rules change both doctrine and model-judgment instructions,
 advance `doctrine_version` to `1.0.4` and `prompt_version` to `1.0.2`. The
 finding code and loss stay the same, so the audit-row schema and scoring rubric
-versions remain unchanged (`pyproject.toml:11`).
+versions remain unchanged (`[tool.networked-thinking]` in `pyproject.toml`).
 
 Use synthetic contract fixtures rather than private vault content. Cover
 `Basic`, rendered `Cloze`, plain-prose DAE with optional Anki, aligned and
