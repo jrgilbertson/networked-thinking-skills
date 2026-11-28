@@ -156,7 +156,7 @@ link-sensitive edits.
 Create atomic notes through Obsidian app-context APIs. Do not create notes with
 direct filesystem path writes.
 
-## Per-Note Destructive Dry Run and Anki Verification
+## Per-Note Destructive Dry Run
 
 Before a destructive operation on one note, produce a human-readable dry-run
 summary (target `note_path`, Anki status, backlinks, intended Obsidian CLI
@@ -178,6 +178,8 @@ explicit approval. The canonical operational rules live in the
   [Improve In Place](../shared/references/remediation-context.md#improve-in-place)
   and [Split Multi-Note Files](../shared/references/remediation-context.md#split-multi-note-files)
   for Obsidian-aware renames, automatic link-update checks, and child-note creation.
+
+### Anki Sync Verification
 
 After any sync-affecting Anki edit or stale-ID repair, prefer a JSON spec with
 `verify_anki_notes.py` over ad hoc AnkiConnect probes. Choose
