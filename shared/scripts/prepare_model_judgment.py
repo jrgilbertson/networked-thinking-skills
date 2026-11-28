@@ -4,12 +4,13 @@ import argparse
 import hashlib
 import json
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from shared.scripts.audit_inventory import source_path
 from shared.scripts.model_prompt import render_model_judgment_prompt
 from shared.scripts.schema_validation import ValidationError, validate_audit_row, validate_inventory_row
 
@@ -114,15 +115,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def _resolve_note_path(vault_root: Path, note_path: str) -> Path:
-    normalized = PurePosixPath(note_path)
-    if normalized.is_absolute() or ".." in normalized.parts:
-        raise OSError(f"note path must stay inside vault: {note_path}")
-    path = (vault_root / Path(*normalized.parts)).resolve()
-    if not path.is_relative_to(vault_root):
-        raise OSError(f"note path must stay inside vault: {note_path}")
-    if path.suffix != ".md":
-        raise OSError(f"note path must be a Markdown file: {note_path}")
-    return path
+    try:
+        return source_path(vault_root, note_path)
+    except ValidationError as exc:
+        raise OSError(str(exc)) from exc
 
 
 if __name__ == "__main__":

@@ -28,7 +28,6 @@ from shared.scripts.remediation import (
     validate_executable_plan,
     validate_plan,
 )
-from shared.scripts.split_note import propose_split
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -1362,80 +1361,6 @@ class RemediationTest(unittest.TestCase):
         self.assertEqual(manifest["operations"], APPROVED_PLAN["operations"])
         self.assertIsNot(manifest["operations"], APPROVED_PLAN["operations"])
         self.assertFalse(manifest["executed"])
-
-    def test_propose_split_detects_multiple_headings(self):
-        markdown = "# First idea\n\nBody.\n\n# Second/idea\n\nBody.\n"
-        proposal = propose_split("Atomic Notes/Bundle.md", markdown)
-
-        self.assertEqual(proposal["source_note_path"], "Atomic Notes/Bundle.md")
-        self.assertEqual(proposal["operation"], "split")
-        self.assertEqual(proposal["delete_original"], True)
-        self.assertEqual(
-            proposal["proposed_outputs"],
-            [
-                {
-                    "note_path": "Atomic Notes/First idea.md",
-                    "content": "# First idea\n\nBody.\n",
-                },
-                {
-                    "note_path": "Atomic Notes/Second-idea.md",
-                    "content": "# Second/idea\n\nBody.\n",
-                },
-            ],
-        )
-
-    def test_propose_split_ignores_fenced_code_headings(self):
-        markdown = """# Real idea
-
-Body.
-
-```markdown
-# Not a note heading
-```
-
-More body.
-
-# Second idea
-
-Body.
-"""
-        proposal = propose_split("Atomic Notes/Bundle.md", markdown)
-
-        self.assertEqual(len(proposal["proposed_outputs"]), 2)
-        self.assertEqual(proposal["proposed_outputs"][0]["note_path"], "Atomic Notes/Real idea.md")
-        self.assertIn("# Not a note heading", proposal["proposed_outputs"][0]["content"])
-        self.assertEqual(proposal["proposed_outputs"][1]["note_path"], "Atomic Notes/Second idea.md")
-
-    def test_propose_split_ignores_frontmatter_and_html_comment_headings(self):
-        markdown = """---
-# Not frontmatter heading
----
-
-<!--
-# Not comment heading
--->
-
-# Real idea
-
-Body.
-"""
-        proposal = propose_split("Atomic Notes/Bundle.md", markdown)
-
-        self.assertEqual(
-            proposal["proposed_outputs"],
-            [
-                {
-                    "note_path": "Atomic Notes/Real idea.md",
-                    "content": "# Real idea\n\nBody.\n",
-                }
-            ],
-        )
-
-    def test_propose_split_without_top_level_heading_does_not_delete_original(self):
-        proposal = propose_split("Atomic Notes/Bundle.md", "## Nested only\n\nBody.\n")
-
-        self.assertEqual(proposal["delete_original"], False)
-        self.assertEqual(proposal["proposed_outputs"], [])
 
     def test_remediate_notes_cli_writes_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:

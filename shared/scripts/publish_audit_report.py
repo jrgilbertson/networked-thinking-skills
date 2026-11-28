@@ -17,7 +17,13 @@ if __package__ in (None, ""):
 
 from shared.scripts.audit_review_report import RETIRED_NOTE_PREFIX, ReviewError, TABLE_HEADER, note_target, parse_report
 from shared.scripts.config import DEFAULT_CONFIG
-from shared.scripts.obsidian_adapter import ObsidianAdapter, decode_eval_base64_output, ObsidianTransportError
+from shared.scripts.obsidian_adapter import (
+    COMMAND_TIMEOUT_SECONDS,
+    DEFAULT_OBSIDIAN_BINARY,
+    ObsidianAdapter,
+    ObsidianTransportError,
+    decode_eval_base64_output,
+)
 
 
 def report_basename(timestamp: str | None = None) -> str:
@@ -142,10 +148,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-folder", help="Resolved audit_output_folder; otherwise read app configuration")
     parser.add_argument("--report-path", help="Existing selected vault-relative report; never rename on refresh")
     parser.add_argument("--expected-snapshot", type=Path, help="Fresh external snapshot of the selected report")
-    parser.add_argument("--obsidian-binary", default="obsidian")
+    parser.add_argument("--obsidian-binary", default=DEFAULT_OBSIDIAN_BINARY)
     args = parser.parse_args(argv)
     try:
-        receipt = publish_report(ObsidianAdapter(args.obsidian_binary, timeout_seconds=30), vault=args.vault,
+        receipt = publish_report(ObsidianAdapter(args.obsidian_binary, timeout_seconds=COMMAND_TIMEOUT_SECONDS), vault=args.vault,
             draft=args.draft.read_text(encoding="utf-8"), timestamp=args.timestamp, output_folder=args.output_folder,
             report_path=args.report_path,
             expected_text=args.expected_snapshot.read_text(encoding="utf-8") if args.expected_snapshot else None)

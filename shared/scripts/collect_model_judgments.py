@@ -7,7 +7,7 @@ import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Protocol
 
 if __package__ in (None, ""):
@@ -600,14 +600,7 @@ def _append_jsonl(path: Path, judgments: list[dict[str, Any]]) -> None:
 
 
 def _resolve_note_path(vault_root: Path, note_path: str) -> Path:
-    normalized = PurePosixPath(note_path)
-    if normalized.is_absolute() or ".." in normalized.parts:
-        raise ValidationError(f"note path must stay inside vault: {note_path}")
-    path = (vault_root / Path(*normalized.parts)).resolve()
-    if not path.is_relative_to(vault_root):
-        raise ValidationError(f"note path must stay inside vault: {note_path}")
-    if path.suffix != ".md":
-        raise ValidationError(f"note path must be a Markdown file: {note_path}")
+    path = source_path(vault_root, note_path)
     if not path.exists():
         raise ValidationError(f"note path does not exist: {note_path}")
     return path

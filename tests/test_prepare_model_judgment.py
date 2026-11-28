@@ -36,6 +36,12 @@ class PrepareModelJudgmentTest(unittest.TestCase):
         with self.assertRaises(OSError):
             render_model_judgment_request(FIXTURE_VAULT, "../outside.md")
 
+    def test_render_model_judgment_request_rejects_backslash_note_path(self):
+        for bad_path in ("Atomic Notes\\Example.md", "..\\outside.md"):
+            with self.subTest(note_path=bad_path):
+                with self.assertRaisesRegex(OSError, "note path must stay inside vault"):
+                    render_model_judgment_request(FIXTURE_VAULT, bad_path)
+
     def test_prepare_collector_input_selects_one_validated_audit_row(self):
         collector_input = prepare_collector_input(FIXTURE_AUDIT, NOTE_PATH)
 
