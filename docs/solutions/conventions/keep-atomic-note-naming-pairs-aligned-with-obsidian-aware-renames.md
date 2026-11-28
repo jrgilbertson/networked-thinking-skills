@@ -110,9 +110,10 @@ remediation references synchronize into both installable skill directories,
 while audit-only scripts synchronize into `atomic-note-audit`
 (`ARTIFACT_SPECS` in `shared/scripts/sync_skill_artifacts.py`).
 Because these rules change both doctrine and model-judgment instructions,
-advance `doctrine_version` to `1.0.4` and `prompt_version` to `1.0.2`. The
-finding code and loss stay the same, so the audit-row schema and scoring rubric
-versions remain unchanged (`[tool.networked-thinking]` in `pyproject.toml`).
+bump `doctrine_version` and `prompt_version` independently (Issue #28
+advanced them to `1.0.4` and `1.0.2`) while leaving the audit-row schema and
+scoring rubric versions unchanged when finding codes and losses do not
+change (`[tool.networked-thinking]` in `pyproject.toml`).
 
 Use synthetic contract fixtures rather than private vault content. Cover
 `Basic`, rendered `Cloze`, plain-prose DAE with optional Anki, aligned and

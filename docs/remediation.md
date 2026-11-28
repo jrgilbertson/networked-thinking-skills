@@ -161,8 +161,10 @@ direct filesystem path writes.
 Before a destructive operation on one note, produce a human-readable dry-run
 summary (target `note_path`, Anki status, backlinks, intended Obsidian CLI
 command, link cleanup plan, and whether deletion is permanent) and obtain
-explicit approval. The canonical operational rules live in the
-[shared remediation context](../shared/references/remediation-context.md):
+explicit approval. If the note contains `TARGET DECK`, `START`, `END`, `Basic`,
+`Cloze`, or Obsidian-to-Anki identifiers, stop and get an Anki-specific policy
+before moving, splitting, or deleting it. The canonical operational rules live
+in the [shared remediation context](../shared/references/remediation-context.md):
 
 - **Deletion, `trashOption`, and Anki procedures:** Follow
   [Delete Notes](../shared/references/remediation-context.md#delete-notes) for
