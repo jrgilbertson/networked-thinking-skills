@@ -99,6 +99,7 @@ def validate_fragments(fragments_dir: Path) -> list[Fragment]:
         raise ChangelogRollupError(f"fragments directory is not a directory: {fragments_dir}")
 
     allowed_sections = ", ".join(SECTION_HEADINGS)
+    dir_label = f"{fragments_dir.name}/" if fragments_dir.name else str(fragments_dir)
     fragments: list[Fragment] = []
     errors: list[str] = []
 
@@ -110,10 +111,10 @@ def validate_fragments(fragments_dir: Path) -> list[Fragment]:
             continue
 
         if stat.S_ISLNK(entry_stat.st_mode):
-            errors.append(f"{entry.name}: symlinks are not allowed in {fragments_dir.name}/")
+            errors.append(f"{entry.name}: symlinks are not allowed in {dir_label}")
             continue
         if not stat.S_ISREG(entry_stat.st_mode):
-            errors.append(f"{entry.name}: non-regular file is not allowed in {fragments_dir.name}/")
+            errors.append(f"{entry.name}: non-regular file is not allowed in {dir_label}")
             continue
 
         if entry.name == "README.md":
@@ -374,71 +375,56 @@ def render_rolled_up_changelog(
     if len(unreleased_indices) > 1:
         raise ChangelogRollupError("changelog contains duplicate '## [Unreleased]' headings")
 
-    if not fragments:
-        if release is None:
-            if not unreleased_indices:
-                raise ChangelogRollupError("changelog is missing a '## [Unreleased]' heading")
-            return normalized, blocks[unreleased_indices[0]].heading_line
-        matching = [block for block in blocks if block.label == release]
-        if len(matching) > 1:
+    target_idx: int | None
+    if release is None:
+        if not unreleased_indices:
+            raise ChangelogRollupError("changelog is missing a '## [Unreleased]' heading")
+        target_idx = unreleased_indices[0]
+        target_heading = blocks[target_idx].heading_line
+    else:
+        matching_indices = [idx for idx, block in enumerate(blocks) if block.label == release]
+        if len(matching_indices) > 1:
             raise ChangelogRollupError(f"changelog contains duplicate '## [{release}]' headings")
-        heading = (
-            matching[0].heading_line
-            if matching
-            else f"## [{release}] - {(release_date or date.today()).isoformat()}"
-        )
-        return normalized, heading
+        if matching_indices:
+            target_idx = matching_indices[0]
+            target_heading = blocks[target_idx].heading_line
+        else:
+            target_idx = None
+            target_heading = f"## [{release}] - {(release_date or date.today()).isoformat()}"
+
+    if not fragments:
+        return normalized, target_heading
 
     grouped_fragments: dict[str, list[str]] = {}
     for fragment in fragments:
         grouped_fragments.setdefault(fragment.section, []).append(fragment.content)
 
-    if release is None:
-        if not unreleased_indices:
-            raise ChangelogRollupError("changelog is missing a '## [Unreleased]' heading")
-        target_idx = unreleased_indices[0]
+    if target_idx is not None:
         has_following = target_idx < len(blocks) - 1 or bool(footer_lines)
         blocks[target_idx] = _merge_into_block(
             blocks[target_idx],
             grouped_fragments,
             has_following=has_following,
         )
-        target_heading = blocks[target_idx].heading_line
     else:
-        matching_indices = [idx for idx, block in enumerate(blocks) if block.label == release]
-        if len(matching_indices) > 1:
-            raise ChangelogRollupError(f"changelog contains duplicate '## [{release}]' headings")
-
-        if matching_indices:
-            target_idx = matching_indices[0]
-            has_following = target_idx < len(blocks) - 1 or bool(footer_lines)
-            blocks[target_idx] = _merge_into_block(
-                blocks[target_idx],
-                grouped_fragments,
-                has_following=has_following,
-            )
-            target_heading = blocks[target_idx].heading_line
+        insert_idx = unreleased_indices[0] + 1 if unreleased_indices else 0
+        if insert_idx > 0:
+            _ensure_trailing_blank(blocks[insert_idx - 1].raw_lines)
         else:
-            effective_date = (release_date or date.today()).isoformat()
-            target_heading = f"## [{release}] - {effective_date}"
-            insert_idx = unreleased_indices[0] + 1 if unreleased_indices else 0
-            if insert_idx > 0:
-                _ensure_trailing_blank(blocks[insert_idx - 1].raw_lines)
-            else:
-                _ensure_trailing_blank(preamble_lines)
-            has_following = insert_idx < len(blocks) or bool(footer_lines)
-            rendered_new = _render_subsections(
-                target_heading,
-                (),
-                {},
-                (),
-                grouped_fragments,
-                has_following=has_following,
-            )
-            blocks.insert(
-                insert_idx,
-                _ReleaseBlock(heading_line=target_heading, label=release, raw_lines=rendered_new),
-            )
+            _ensure_trailing_blank(preamble_lines)
+        has_following = insert_idx < len(blocks) or bool(footer_lines)
+        rendered_new = _render_subsections(
+            target_heading,
+            (),
+            {},
+            (),
+            grouped_fragments,
+            has_following=has_following,
+        )
+        blocks.insert(
+            insert_idx,
+            _ReleaseBlock(heading_line=target_heading, label=release, raw_lines=rendered_new),
+        )
 
     all_lines: list[str] = list(preamble_lines)
     for idx, block in enumerate(blocks):
@@ -512,7 +498,7 @@ def rollup_changelog(
     if dry_run or not fragments:
         return RollupResult(
             rendered_text=rendered_text,
-            rolled_up_count=0 if not fragments else len(fragments),
+            rolled_up_count=len(fragments),
             target_heading=target_heading,
             deleted_files=(),
         )

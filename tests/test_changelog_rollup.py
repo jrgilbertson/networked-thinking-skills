@@ -210,6 +210,23 @@ class ChangelogRollupCheckTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn("non-regular", err.lower())
 
+            with self.subTest(case="dot_fragments_dir_error_label"):
+                fragments_dir = root / "case6"
+                fragments_dir.mkdir()
+                os.symlink(outside, fragments_dir / "82-dot.added.md")
+                env = {**os.environ, "PYTHONPATH": str(ROOT)}
+                proc = subprocess.run(
+                    [sys.executable, "-m", "shared.scripts.changelog_rollup", "--check", "--fragments-dir", "."],
+                    cwd=fragments_dir,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn("symlinks are not allowed in .", proc.stderr)
+                self.assertNotIn("in /", proc.stderr)
+
 
 class ChangelogRollupMergeTest(unittest.TestCase):
     def test_dry_run_prints_merged_changelog_without_writing_or_deleting(self):
@@ -676,6 +693,67 @@ class ChangelogRollupMergeTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn("symlink", err.lower())
                 self.assertTrue((fragments_dir / "01-add.added.md").exists())
+
+            with self.subTest(case="duplicate_subsection_in_target"):
+                dup_changelog = root / "DUP_SUBSECTION.md"
+                dup_changelog.write_text(
+                    "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- A.\n\n### Added\n\n- B.\n",
+                    encoding="utf-8",
+                )
+                code, _, err = _run_main(
+                    "--fragments-dir",
+                    str(fragments_dir),
+                    "--changelog",
+                    str(dup_changelog),
+                )
+                self.assertEqual(code, 1)
+                self.assertIn("duplicate '### Added'", err)
+                self.assertTrue((fragments_dir / "01-add.added.md").exists())
+
+    def test_release_creates_heading_when_unreleased_is_last_section(self):
+        unreleased_only = textwrap.dedent(
+            """\
+            # Changelog
+
+            ## [Unreleased]
+
+            ### Added
+
+            - Pending work.
+            """
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            fragments_dir, changelog_path = _write_fixture(
+                Path(tmp),
+                changelog_text=unreleased_only,
+                fragments={"01-add.added.md": "- Released feature.\n"},
+            )
+
+            rollup.rollup_changelog(
+                fragments_dir=fragments_dir,
+                changelog_path=changelog_path,
+                release="0.5.0",
+                release_date=date(2026, 11, 28),
+            )
+
+            expected = textwrap.dedent(
+                """\
+                # Changelog
+
+                ## [Unreleased]
+
+                ### Added
+
+                - Pending work.
+
+                ## [0.5.0] - 2026-11-28
+
+                ### Added
+
+                - Released feature.
+                """
+            )
+            self.assertEqual(changelog_path.read_text(encoding="utf-8"), expected)
 
 
 class ChangelogRollupRepoIntegrationTest(unittest.TestCase):
