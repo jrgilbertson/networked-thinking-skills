@@ -84,7 +84,6 @@ ARTIFACT_SPECS: dict[str, SkillArtifactSpec] = {
             "record_audit_outcome.py",
             "schema_validation.py",
             "scoring.py",
-            "split_note.py",
             "validate_jsonl.py",
             "verify_anki_notes.py",
         ),

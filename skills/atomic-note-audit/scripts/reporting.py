@@ -8,11 +8,9 @@ from finding_codes import FINDING_MESSAGES
 from audit_review_report import (
     ReviewOutcome, ReviewReport, add_item, identity, new_report, parse_report, render_report, table_safe,
 )
+from scoring import BUCKET_ORDER, NO_CHANGE_BUCKET, PRIORITY_ORDER
 
 
-PRIORITY_ORDER = ("P0", "P1", "P2", "P3")
-NO_CHANGE_BUCKET = "no_change"
-BUCKET_ORDER = PRIORITY_ORDER + (NO_CHANGE_BUCKET,)
 PRIORITY_SECTION_TITLES = {
     "P0": "P0 Critical Remediation",
     "P1": "P1 High-Impact Remediation",

@@ -326,6 +326,31 @@ class VerifyAnkiNotesTest(unittest.TestCase):
         self.assertEqual(result.failures, ["../Outside.md: note_path must stay inside vault"])
         self.assertEqual(client.calls, [])
 
+    def test_verify_rejects_backslash_note_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "vault"
+            vault.mkdir()
+            for bad_path in ("Atomic Notes\\Example.md", "..\\Outside.md"):
+                with self.subTest(note_path=bad_path):
+                    client = FakeAnkiClient()
+
+                    result = verify_entries(
+                        [
+                            {
+                                "note_path": bad_path,
+                                "representative_text": "Answer",
+                            }
+                        ],
+                        vault=vault,
+                        client=client,
+                    )
+
+                    self.assertEqual(
+                        result.failures,
+                        [f"{bad_path}: note_path must stay inside vault"],
+                    )
+                    self.assertEqual(client.calls, [])
+
     def test_verify_reports_missing_card_info(self):
         with tempfile.TemporaryDirectory() as tmp:
             vault = Path(tmp)
@@ -363,6 +388,48 @@ class VerifyAnkiNotesTest(unittest.TestCase):
             result.failures,
             ["Atomic Notes/Two Cards.md: missing cardsInfo for card IDs [222]"],
         )
+
+    def test_verify_reports_none_deck_name_alongside_named_deck_without_crashing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            note = vault / "Atomic Notes"
+            note.mkdir()
+            (note / "Missing Deck.md").write_text(ANKI_BASIC_NOTE, encoding="utf-8")
+            for second_card in ({"cardId": 222}, {"cardId": 222, "deckName": None}):
+                with self.subTest(second_card=second_card):
+                    client = FakeAnkiClient(
+                        notes=[
+                            {
+                                "noteId": 12345,
+                                "modelName": "Basic",
+                                "cards": [111, 222],
+                                "fields": {
+                                    "Front": {"value": "Question"},
+                                    "Back": {"value": "Answer"},
+                                },
+                            }
+                        ],
+                        cards=[{"cardId": 111, "deckName": "General"}, second_card],
+                    )
+
+                    result = verify_entries(
+                        [
+                            {
+                                "note_path": "Atomic Notes/Missing Deck.md",
+                                "expected_card_count": 2,
+                                "representative_text": "Answer",
+                            }
+                        ],
+                        vault=vault,
+                        client=client,
+                    )
+
+                    self.assertEqual(
+                        result.failures,
+                        [
+                            "Atomic Notes/Missing Deck.md: decks=['General', None], expected=['General']"
+                        ],
+                    )
 
     def test_verify_rejects_boolean_expected_card_count(self):
         with tempfile.TemporaryDirectory() as tmp:

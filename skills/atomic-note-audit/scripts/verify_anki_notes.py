@@ -15,8 +15,6 @@ from typing import Any
 ANKI_ID_RE = re.compile(r"<!--ID:\s*(\d+)-->")
 ANKI_CARD_MARKER_RE = re.compile(r"(?m)^\s*(?:TARGET DECK:.*|START|END|Basic|Cloze)\s*$")
 ANKI_TARGET_DECK_RE = re.compile(r"(?m)^\s*TARGET DECK:\s*(?P<deck>.*?)\s*$")
-ANKI_START_RE = re.compile(r"(?m)^\s*START\s*$")
-ANKI_END_RE = re.compile(r"(?m)^\s*END\s*$")
 DEFAULT_ANKICONNECT_URLS = ("http://127.0.0.1:8765", "http://localhost:8765")
 
 
@@ -253,7 +251,8 @@ def _verify_note(
 
     decks = {card_by_id[card].get("deckName") for card in cards if card in card_by_id}
     if decks != {expected_deck}:
-        failures.append(f"{path}: decks={sorted(decks)}, expected={[expected_deck]}")
+        sorted_decks = sorted(decks, key=lambda d: (d is None, str(d)))
+        failures.append(f"{path}: decks={sorted_decks}, expected={[expected_deck]}")
 
     raw_fields = note.get("fields", {})
     fields = raw_fields if isinstance(raw_fields, dict) else {}
@@ -279,7 +278,7 @@ def _verify_note(
 
 def _resolve_note_path(vault: Path, note_path: str) -> Path | None:
     parsed = PurePosixPath(note_path)
-    if parsed.is_absolute() or ".." in parsed.parts:
+    if parsed.is_absolute() or ".." in parsed.parts or "\\" in note_path:
         return None
     vault_root = vault.resolve()
     resolved = (vault_root / parsed.as_posix()).resolve()

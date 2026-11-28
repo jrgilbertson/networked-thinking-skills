@@ -68,6 +68,3 @@ def compute_clean(
     fact_check_required: bool,
 ) -> bool:
     return score == 100 and not pending_model and not fact_check_required
-
-
-priority_for_score = bucket_for_score

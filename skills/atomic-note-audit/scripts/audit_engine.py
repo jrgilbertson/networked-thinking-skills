@@ -9,6 +9,8 @@ from typing import Iterable
 from config import resolve_config
 from markdown_parse import (
     DaeAnalysis,
+    HTML_COMMENT_RE,
+    WIKILINK_RE,
     analyze_dae,
     count_rendered_words,
     count_anki_blocks,
@@ -154,12 +156,6 @@ FORMAL_MARKER_RE = re.compile(
     r"(?:\\\(|\\\[|\$|=|∀|∃|\b(?:theorem|lemma|proof|axiom|rule|property|let|given|nonzero|integer|integers|rational|irrational|polynomial|function|subset|set|vector|matrix|equation|fraction|denominator|numerator|slope|triangle|rectangle|exponent|power|base|variable|coefficient|ratio|codomain|domain)\b)",
     re.IGNORECASE,
 )
-SOURCE_SECTION_RE = re.compile(
-    r"(?ims)^(?:#{1,6}[ \t]+)?sources?:?[ \t]*\r?\n.*\Z"
-)
-REFERENCE_SECTION_RE = re.compile(
-    r"(?ims)^(?:#{1,6}[ \t]+)?references?:?[ \t]*\r?\n.*\Z"
-)
 # Matches a Reference:/Sources: label line (with or without heading markers).
 _TRAILING_LABEL_RE = re.compile(
     r"^(?:#{1,6}[ \t]+)?(?:reference|source)s?:?[ \t]*$",
@@ -179,9 +175,7 @@ _TRAILING_BODY_LINE_RE = re.compile(
 FENCED_BLOCK_RE = re.compile(r"(?ms)^[ \t]{0,3}(`{3,}|~{3,}).*?^[ \t]{0,3}\1[ \t]*$")
 DISPLAY_MATH_RE = re.compile(r"(?ms)^\$\$.*?^\$\$")
 INLINE_MATH_RE = re.compile(r"\$[^$\r\n]+\$")
-HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 URL_RE = re.compile(r"https?://\S+")
-WIKILINK_RE = re.compile(r"!\[\[([^\[\]\r\n]+)\]\]|\[\[([^\[\]\r\n]+)\]\]")
 HEADING_RE = re.compile(r"^[ ]{0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
 DUPLICATE_REVIEW_RE = re.compile(
     r"\b(?:duplicate candidate|overlap candidate|may duplicate|may overlap|possible duplicate|possible overlap|duplicate[_-]overlap)\b",

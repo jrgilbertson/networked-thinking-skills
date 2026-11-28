@@ -443,6 +443,16 @@ class CollectModelJudgmentsTest(unittest.TestCase):
         self.assertIn(str(rows[1]["content_hash"]), prompt)
         self.assertIn("NOTE_CONTENT_START", prompt)
 
+    def test_render_batch_prompt_rejects_backslash_note_path(self):
+        for bad_path in ("Atomic Notes\\Example.md", "..\\Outside.md"):
+            with self.subTest(note_path=bad_path):
+                row = {
+                    "note_path": bad_path,
+                    "content_hash": "0" * 64,
+                }
+                with self.assertRaisesRegex(ValidationError, "note path must stay inside vault"):
+                    render_batch_prompt(FIXTURE_VAULT, [row])
+
     def test_collect_model_judgments_writes_valid_output(self):
         rows = load_fixture_rows()[:3]
         judgments = [judgment_for(str(row["note_path"])) for row in rows]
