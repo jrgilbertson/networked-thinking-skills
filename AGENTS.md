@@ -16,8 +16,9 @@ Networked Thinking: `skills/atomic-note`, `skills/atomic-note-audit`, and
 
 ## Source Of Truth
 
-- `shared/` is canonical for generated references, schemas, and scripts; edit only there,
-  never in `skills/atomic-note`, `skills/atomic-note-audit`, or `skills/managing-obsidian-tasks`.
+- `shared/` is canonical for generated references, schemas, and scripts; edit those only
+  under `shared/`, never in generated copies under `skills/atomic-note`,
+  `skills/atomic-note-audit`, or `skills/managing-obsidian-tasks`.
 - After editing `shared/`, sync with `python3 -m shared.scripts.sync_skill_artifacts`
   and verify with `--check`.
 - Recommend installing `atomic-note` and `atomic-note-audit` together for full

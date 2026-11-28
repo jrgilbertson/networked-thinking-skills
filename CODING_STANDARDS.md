@@ -9,9 +9,8 @@ in `skills/`, and tests in `tests/`.
   in `pyproject.toml`); add no third-party runtime packages.
 - Start every non-empty module in `shared/scripts/` with
   `from __future__ import annotations`.
-- CLI entrypoints return an `int` from `main(...)` (accepting
-  `argv: list[str] | None = None` for `argparse` CLIs), write errors to `sys.stderr`,
-  and exit via `raise SystemExit(main())`.
+- CLI entrypoints return an `int` exit code from `main(...)`, write errors to
+  `sys.stderr`, and exit via `raise SystemExit(main())`.
 
 ## Canonical Shared Source And Skill Isolation
 
@@ -38,7 +37,7 @@ in `skills/`, and tests in `tests/`.
   cannot corrupt Markdown, YAML, or LaTeX.
 - Reject absolute paths, `..` segments, backslashes (`\`), and symlinks whose
   `.resolve()` escapes `vault.resolve()` (`is_relative_to`, as in `source_path` in
-  `audit_inventory.py` and `_resolve_note_path` in `collect_model_judgments.py`).
+  `shared/scripts/audit_inventory.py`).
 - Resolve collector-owned paths (`vault_root`, `--raw-dir`) before invoking subprocesses
   with `cwd=vault_root` (`collect_model_judgments.py`) so relative paths never drift
   into the vault.
