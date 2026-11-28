@@ -12,3 +12,6 @@ uv.lock
 /docs/reports/
 /docs/pulse-reports/
 /docs/superpowers/
+/plans/
+outputs/
+/tmp/
