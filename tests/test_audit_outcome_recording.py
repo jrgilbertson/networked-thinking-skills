@@ -7,7 +7,7 @@ import unittest
 
 from shared.scripts.audit_review_report import ReviewError, note_target, parse_report, render_report, add_item
 from shared.scripts.record_audit_outcome import prepare_outcome
-from test_audit_review_report import REPORT
+from tests.test_audit_review_report import REPORT
 
 
 def event(**changes):

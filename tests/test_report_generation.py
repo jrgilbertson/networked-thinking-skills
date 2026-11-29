@@ -41,7 +41,7 @@ class ReportGenerationTest(unittest.TestCase):
             self.assertEqual(output.read_text(), 'Preserve this destination.')
 
     def test_model_led_regeneration_preserves_recorded_outcomes_and_manual_prose(self):
-        from test_model_led_reporting import ModelLedReportingTest
+        from tests.test_model_led_reporting import ModelLedReportingTest
         from shared.scripts.audit_review_report import parse_report
         from shared.scripts.record_audit_outcome import prepare_outcome
         with tempfile.TemporaryDirectory() as d:

@@ -7,8 +7,8 @@ from shared.scripts.obsidian_adapter import CommandResult
 from shared.scripts.publish_audit_report import publish_report, report_basename
 from shared.scripts.audit_review_report import ReviewError, add_item, parse_report, render_report
 from shared.scripts.record_audit_outcome import prepare_outcome
-from test_audit_outcome_recording import event
-from test_audit_review_report import REPORT
+from tests.test_audit_outcome_recording import event
+from tests.test_audit_review_report import REPORT
 
 
 NODE_APP = r'''

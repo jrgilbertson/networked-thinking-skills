@@ -70,7 +70,7 @@ for path in re.findall(r'Use this exact `note_path`: `([^`]+)`',prompt):
             self.assertIn('Learner chooses to retain this wording.', resumed.read_text())
             self.assertEqual(resumed.read_text().count('outcome:learner-decline '), 1)
             if shutil.which('node'):
-                from test_audit_report_publication import NODE_APP
+                from tests.test_audit_report_publication import NODE_APP
                 state = temp/'simulated-app.json'
                 state.write_text(json.dumps(before))
                 binary = temp/'simulated-obsidian'
