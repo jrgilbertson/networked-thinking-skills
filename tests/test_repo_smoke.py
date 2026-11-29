@@ -23,7 +23,12 @@ class RepoSmokeTest(unittest.TestCase):
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["name"], "networked-thinking-skills")
             self.assertEqual(data["repository"], "https://github.com/jrgilbertson/networked-thinking-skills")
-            self.assertEqual(len(data["skills"]), 3)
+            shipped = sorted(
+                f"skills/{entry.name}"
+                for entry in (ROOT / "skills").iterdir()
+                if (entry / "SKILL.md").is_file()
+            )
+            self.assertEqual(sorted(skill["path"] for skill in data["skills"]), shipped)
             for skill in data["skills"]:
                 skill_path = ROOT / skill["path"]
                 self.assertTrue(skill_path.exists(), f"{skill_path} does not exist")

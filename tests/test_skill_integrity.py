@@ -12,9 +12,6 @@ SCRIPT_REF_PATTERN = re.compile(r"(?<![/\w.-])scripts/([A-Za-z0-9_./-]+\.py)\b")
 
 
 SKILL_REFERENCES = {
-    "managing-obsidian-tasks": [
-        "references/task-contract.md",
-    ],
     "atomic-note": [
         "references/doctrine.md",
         "references/remediation-context.md",

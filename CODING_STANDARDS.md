@@ -22,8 +22,7 @@ in `skills/`, and tests in `tests/`.
   and fails on stale `shared/`, `shared.scripts`, `from shared`, `import shared`, or
   `../shared` references in generated skill files.
 - Scripts in smaller skills (`atomic-note`: `obsidian_adapter.py`, `obsidian_cli.py`,
-  `verify_anki_notes.py`; `managing-obsidian-tasks`: `obsidian_adapter.py`,
-  `obsidian_cli.py`) may import only stdlib modules and peers in their own
+  `verify_anki_notes.py`) may import only stdlib modules and peers in their own
   `ARTIFACT_SPECS` slice so standalone installs run outside this repo (`PYTHONPATH=""`).
 
 ## Obsidian App-Context And Vault Safety

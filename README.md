@@ -5,7 +5,7 @@
 
 ![Networked Thinking Agent Skills banner showing a connected knowledge graph](docs/assets/networked-thinking-skills-readme-banner.webp)
 
-Agent Skills and deterministic helper scripts for Networked Thinking notes and tasks in Obsidian vaults.
+Agent Skills and deterministic helper scripts for Networked Thinking notes in Obsidian vaults.
 
 ## Purpose
 
@@ -17,9 +17,8 @@ Networked Thinking is a book and practical system for turning saved articles, hi
 |---|---|
 | `atomic-note` | Create or improve a single-concept note in DAE format. |
 | `atomic-note-audit` | Review selected notes with model judgment and exact integrity checks; deliver one numbered Markdown report that retains decisions and verified outcomes. |
-| `managing-obsidian-tasks` | Manage Obsidian tasks from capture to completion. |
 
-More skills will land here as the book's workflows do; each installs independently.
+More skills will land here as the book's workflows do; each installs independently. `managing-obsidian-tasks` moved to [The Rookery](https://github.com/jrgilbertson/the-rookery).
 
 ## Quickstart
 

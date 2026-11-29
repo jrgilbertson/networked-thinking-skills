@@ -4,9 +4,8 @@ Canonical project instructions for agents in this repo (Claude Code, Codex, Anti
 
 ## Project Context
 
-This public repo packages three standalone Obsidian skills and Python helpers for
-Networked Thinking: `skills/atomic-note`, `skills/atomic-note-audit`, and
-`skills/managing-obsidian-tasks`.
+This public repo packages two standalone Obsidian skills and Python helpers for
+Networked Thinking: `skills/atomic-note` and `skills/atomic-note-audit`.
 
 - Start with read-only audits before remediation; remediation can edit, split, relink,
   move, or delete vault files.
@@ -17,8 +16,8 @@ Networked Thinking: `skills/atomic-note`, `skills/atomic-note-audit`, and
 ## Source Of Truth
 
 - `shared/` is canonical for generated references, schemas, and scripts; edit those only
-  under `shared/`, never in generated copies under `skills/atomic-note`,
-  `skills/atomic-note-audit`, or `skills/managing-obsidian-tasks`.
+  under `shared/`, never in generated copies under `skills/atomic-note` or
+  `skills/atomic-note-audit`.
 - After editing `shared/`, sync with `python3 -m shared.scripts.sync_skill_artifacts`
   and verify with `--check`.
 - Recommend installing `atomic-note` and `atomic-note-audit` together for full

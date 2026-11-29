@@ -2,13 +2,12 @@
   "schema_version": "1.0",
   "name": "networked-thinking-skills",
   "version": "0.4.2",
-  "description": "Agent Skills for Networked Thinking notes and tasks in Obsidian vaults.",
+  "description": "Agent Skills for Networked Thinking notes in Obsidian vaults.",
   "license": "MIT",
   "repository": "https://github.com/jrgilbertson/networked-thinking-skills",
   "keywords": ["agent-skills", "obsidian", "atomic-notes", "networked-thinking"],
   "skills": [
     { "path": "skills/atomic-note" },
-    { "path": "skills/atomic-note-audit" },
-    { "path": "skills/managing-obsidian-tasks" }
+    { "path": "skills/atomic-note-audit" }
   ]
 }
