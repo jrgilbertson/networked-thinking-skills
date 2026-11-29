@@ -33,7 +33,6 @@ DEFAULT_HOME_PATH_ALLOWLIST: dict[str, frozenset[str]] = {
     "skills/atomic-note/scripts/obsidian_cli.py": frozenset({_OBSIDIAN_SOCKET_LITERAL}),
     "skills/atomic-note-audit/references/remediation-context.md": frozenset({_OBSIDIAN_SOCKET_LITERAL}),
     "skills/atomic-note-audit/scripts/obsidian_cli.py": frozenset({_OBSIDIAN_SOCKET_LITERAL}),
-    "skills/managing-obsidian-tasks/scripts/obsidian_cli.py": frozenset({_OBSIDIAN_SOCKET_LITERAL}),
 }
 
 TRANSIENT_ARTIFACT_PREFIXES: tuple[str, ...] = (
