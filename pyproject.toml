@@ -1,7 +1,7 @@
 [project]
 name = "networked-thinking-skills"
 version = "0.4.2"
-description = "Agent Skills and scripts for Networked Thinking notes and tasks"
+description = "Agent Skills and scripts for Networked Thinking notes"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

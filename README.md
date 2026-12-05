@@ -49,7 +49,6 @@ In an agent session opened on your vault, run a read-only audit first, then crea
 ```text
 Use atomic-note-audit to audit the quality of my atomic notes.
 Use atomic-note to turn this highlight into an atomic note.
-Create a todo to compare this article with my codebase.
 ```
 
 To continue later, ask the agent to process selected item numbers in the audit report. Its visible recommendations and action history are durable; temporary working files can be rebuilt. Reports use `<YYYYMMDDHHMM> Atomic note audit.md` directly in the configured audit output folder.
