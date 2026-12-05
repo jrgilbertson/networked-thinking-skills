@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,57 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         check=True,
     )
+
+
+def _parse_lefthook_pre_commit_commands(text: str) -> dict[str, str]:
+    """Parse `pre-commit.commands.<name>.run` entries from lefthook.yml using stdlib only."""
+    commands: dict[str, str] = {}
+    in_pre_commit = False
+    commands_indent: int | None = None
+    entry_indent: int | None = None
+    current_command: str | None = None
+
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+
+        if indent == 0:
+            in_pre_commit = stripped == "pre-commit:"
+            commands_indent = None
+            entry_indent = None
+            current_command = None
+            continue
+
+        if not in_pre_commit:
+            continue
+
+        if commands_indent is None:
+            if stripped == "commands:":
+                commands_indent = indent
+            continue
+
+        if indent <= commands_indent:
+            commands_indent = None
+            entry_indent = None
+            current_command = None
+            continue
+
+        if entry_indent is None:
+            entry_indent = indent
+
+        if indent == entry_indent:
+            current_command = stripped[:-1].strip() if stripped.endswith(":") else None
+            continue
+
+        if current_command is not None and indent > entry_indent and stripped.startswith("run:"):
+            run_cmd = stripped[4:].strip()
+            if len(run_cmd) >= 2 and run_cmd[0] == run_cmd[-1] and run_cmd[0] in ('"', "'"):
+                run_cmd = run_cmd[1:-1]
+            commands[current_command] = run_cmd
+
+    return commands
 
 
 def _init_clean_repo(repo: Path) -> None:
@@ -93,17 +145,50 @@ class RepoHygieneLiveTest(unittest.TestCase):
         self.assertIn("repo_hygiene=ok", result.stdout)
 
     def test_gitignore_ignores_required_transient_paths(self):
-        lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-        for entry in ("outputs/", "/tmp/", "/plans/"):
-            with self.subTest(entry=entry):
-                self.assertIn(entry, lines)
+        entries = {
+            line.strip()
+            for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        }
+        for prefix in hygiene.TRANSIENT_ARTIFACT_PREFIXES:
+            with self.subTest(prefix=prefix):
+                self.assertTrue(
+                    prefix in entries or f"/{prefix}" in entries,
+                    f".gitignore is missing {prefix!r} (or '/{prefix}')",
+                )
 
     def test_lefthook_configures_hygiene_secrets_and_no_auto_install(self):
         text = (ROOT / "lefthook.yml").read_text(encoding="utf-8")
         self.assertIn("min_version: 2.1.10", text)
         self.assertIn("no_auto_install: true", text)
-        self.assertIn("python3 -m shared.scripts.check_repo_hygiene", text)
-        self.assertIn("gitleaks dir --redact --no-banner --no-color .", text)
+
+        pre_commit_commands = _parse_lefthook_pre_commit_commands(text)
+        self.assertIn(
+            "python3 -m shared.scripts.check_repo_hygiene",
+            pre_commit_commands.get("repo-hygiene", ""),
+        )
+        self.assertEqual(
+            pre_commit_commands.get("secrets"),
+            "gitleaks dir --redact --no-banner --no-color .",
+        )
+        self.assertEqual(
+            pre_commit_commands.get("secrets-staged"),
+            "gitleaks git --pre-commit --staged --redact --no-banner --no-color .",
+        )
+
+        python_commands = {
+            name: run_cmd
+            for name, run_cmd in pre_commit_commands.items()
+            if re.search(r"(?:^|\s)python3?(?:\s|$)", run_cmd)
+        }
+        for required in ("fixture-jsonl", "skill-artifacts", "repo-hygiene"):
+            self.assertIn(required, python_commands)
+        for name, run_cmd in python_commands.items():
+            with self.subTest(command=name):
+                self.assertTrue(
+                    run_cmd.startswith("env PYTHONDONTWRITEBYTECODE=1 "),
+                    f"pre-commit command {name!r} must suppress bytecode: {run_cmd!r}",
+                )
 
     def test_ci_workflow_is_hardened_and_runs_hygiene_and_gitleaks(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
