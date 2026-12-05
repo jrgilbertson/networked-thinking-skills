@@ -6,12 +6,14 @@ pre-commit:
     tests:
       run: env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
     fixture-jsonl:
-      run: python3 -m shared.scripts.validate_jsonl tests/golden/fixture-audit.jsonl
+      run: env PYTHONDONTWRITEBYTECODE=1 python3 -m shared.scripts.validate_jsonl tests/golden/fixture-audit.jsonl
     skill-artifacts:
-      run: python3 -m shared.scripts.sync_skill_artifacts --check
+      run: env PYTHONDONTWRITEBYTECODE=1 python3 -m shared.scripts.sync_skill_artifacts --check
     repo-hygiene:
       run: env PYTHONDONTWRITEBYTECODE=1 python3 -m shared.scripts.check_repo_hygiene
     changelog-fragments:
       run: env PYTHONDONTWRITEBYTECODE=1 python3 -m shared.scripts.changelog_rollup --check
     secrets:
       run: gitleaks dir --redact --no-banner --no-color .
+    secrets-staged:
+      run: gitleaks git --pre-commit --staged --redact --no-banner --no-color .
