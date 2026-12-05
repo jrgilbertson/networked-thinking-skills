@@ -1,5 +1,8 @@
+import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 import unittest
@@ -9,22 +12,12 @@ from shared.scripts.sync_skill_artifacts import ARTIFACT_SPECS, find_stale_share
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_REF_PATTERN = re.compile(r"(?<![/\w.-])scripts/([A-Za-z0-9_./-]+\.py)\b")
+STANDALONE_CLI_HELP_SCRIPTS = ("obsidian_cli.py", "verify_anki_notes.py")
 
 
 SKILL_REFERENCES = {
-    "atomic-note": [
-        "references/doctrine.md",
-        "references/remediation-context.md",
-    ],
-    "atomic-note-audit": [
-        "references/doctrine.md",
-        "references/audit-rubric.md",
-        "references/model-judgment-prompt.md",
-        "references/model-judgment-workflow.md",
-        "references/audit-review-record.md",
-        "references/remediation-context.md",
-        "references/install-matrix.md",
-    ],
+    skill: [f"references/{name}" for name in spec.references]
+    for skill, spec in ARTIFACT_SPECS.items()
 }
 
 
@@ -102,6 +95,104 @@ class SkillIntegrityTest(unittest.TestCase):
                 skill_dir = runtime_home / "skills" / skill
                 text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
                 self._assert_required_references_exist(skill_dir, text, skill)
+
+    def test_artifact_specs_match_skill_directories(self):
+        on_disk = {
+            d.name
+            for d in (ROOT / "skills").iterdir()
+            if (d / "SKILL.md").is_file()
+        }
+        self.assertEqual(set(ARTIFACT_SPECS), on_disk)
+
+    def test_standalone_scripts_import_and_cli_help_in_isolation(self):
+        env = {
+            **os.environ,
+            "PYTHONPATH": "",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        import_check = (
+            "import importlib, pathlib, sys; "
+            "mod = importlib.import_module(sys.argv[1]); "
+            "expected = pathlib.Path(sys.argv[2]).resolve(); "
+            "actual = pathlib.Path(mod.__file__).resolve(); "
+            "assert actual == expected, f'{actual} != {expected}'"
+        )
+        checked_cli_scripts: set[str] = set()
+
+        for skill, spec in ARTIFACT_SPECS.items():
+            if not spec.scripts:
+                continue
+            source_scripts = ROOT / "skills" / skill / "scripts"
+            self.assertTrue(source_scripts.is_dir(), f"Missing scripts directory for {skill}")
+
+            with tempfile.TemporaryDirectory() as temp_dir:
+                temp_root = Path(temp_dir)
+                self.assertFalse(temp_root.resolve().is_relative_to(ROOT.resolve()))
+                isolated_scripts = temp_root / "skills" / skill / "scripts"
+                shutil.copytree(
+                    source_scripts,
+                    isolated_scripts,
+                    ignore=shutil.ignore_patterns("__pycache__"),
+                )
+
+                script_paths = sorted(
+                    path
+                    for path in isolated_scripts.glob("*.py")
+                    if path.name != "__init__.py"
+                )
+                expected_scripts = sorted(
+                    name
+                    for name in spec.scripts
+                    if name.endswith(".py") and name != "__init__.py"
+                )
+                self.assertEqual([path.name for path in script_paths], expected_scripts)
+
+                for script_path in script_paths:
+                    with self.subTest(skill=skill, script=script_path.name):
+                        result = subprocess.run(
+                            [
+                                sys.executable,
+                                "-c",
+                                import_check,
+                                script_path.stem,
+                                str(script_path),
+                            ],
+                            cwd=isolated_scripts,
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                        )
+                        self.assertEqual(
+                            result.returncode,
+                            0,
+                            (
+                                f"Standalone import failed for {skill}/{script_path.name}:\n"
+                                f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+                            ),
+                        )
+
+                for cli_script in STANDALONE_CLI_HELP_SCRIPTS:
+                    if cli_script not in spec.scripts:
+                        continue
+                    checked_cli_scripts.add(cli_script)
+                    with self.subTest(skill=skill, cli_help=cli_script):
+                        result = subprocess.run(
+                            [sys.executable, str(isolated_scripts / cli_script), "--help"],
+                            cwd=temp_root,
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                        )
+                        self.assertEqual(
+                            result.returncode,
+                            0,
+                            (
+                                f"{skill}/{cli_script} --help failed:\n"
+                                f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+                            ),
+                        )
+
+        self.assertEqual(checked_cli_scripts, set(STANDALONE_CLI_HELP_SCRIPTS))
 
     def test_shared_references_and_schemas_match_artifact_specs(self):
         groups = (
