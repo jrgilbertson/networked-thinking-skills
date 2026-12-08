@@ -1920,6 +1920,23 @@ Use situation, task, action, and result.
             "trailing Appendix:/Sources: content is being counted.",
         )
 
+    def test_bare_appendix_word_does_not_terminate_headed_section_word_count(self):
+        body = (
+            "## Definition\n\n"
+            "Appendix\n"
+            "holds supporting details outside the main card.\n"
+        )
+        counts = _dae_section_word_counts(body)
+        self.assertGreaterEqual(counts.get("definition", 0), 7)
+
+    def test_headed_appendix_without_colon_still_strips_trailing_section(self):
+        body = (
+            "A concept is one clear idea.\n\n"
+            "## Appendix\n"
+            "- Always check the edge cases.\n"
+        )
+        self.assertEqual(strip_trailing_reference_sections(body), "A concept is one clear idea.\n\n")
+
     # --- BUG B: strip_trailing_reference_sections must not strip plain trailing lists ---
 
     def test_strip_trailing_reference_sections_does_not_strip_plain_trailing_list(self):

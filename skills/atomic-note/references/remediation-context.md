@@ -190,7 +190,8 @@ neighboring concept. Weave mentioned atomic concept links inline in DAE prose
 instead of keeping redundant link dumps, keep `Appendix:` strictly optional
 (at most one to three unmentioned links with em-dash link context, and no
 redundant forward parent link when the Structure Note holds the incoming
-backlink), and replace any tab-indented nested sub-bullets with four spaces.
+backlink), and indent nested sub-bullets and nested numbered list items with
+four spaces, never tabs.
 Verify useful parent and related links after a refocus; remove or replace
 misleading relationships instead of preserving every old edge. Repair an
 existing parent entry in place rather than adding a duplicate. Use the existing

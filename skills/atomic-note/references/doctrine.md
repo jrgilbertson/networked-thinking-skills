@@ -251,8 +251,11 @@ mentioned concepts in an `Appendix:` list. Every inline wikilink must read
 naturally as part of the Definition, Analogy, or Example sentence. Never write
 meta-navigation prose inside DAE paragraphs, such as `"See [[Note]] for
 details"` or `"Details live on [[Note]]"`. Parent membership is established by
-incoming unaliased full-stem backlinks (`[[full note filename]]`) from
-`Structure Notes/*.md` rather than a forward parent link inside `Appendix:`.
+incoming backlinks from `Structure Notes/*.md` rather than a forward parent
+link inside `Appendix:`. Use the unaliased full-stem link
+(`[[full note filename]]`) by default; an aliased entry permitted when the
+learner explicitly requests one also establishes membership without requiring a
+duplicate unaliased entry.
 
 Obsidian material that is not tested in Anki goes in an optional `Appendix:`
 section after plain-prose DAE, or after Anki `END` when Anki is present, and
@@ -271,8 +274,9 @@ in `Appendix:`. On Anki `Basic`, text only after `END`, only in post-Anki
 `Appendix:`, or only in pre-`START` prose while absent from `Back:`, is
 Obsidian-only and does not appear during review.
 
-Keep top-level bullets unindented and indent nested sub-bullets beneath a
-parent list item with exactly four spaces, never tab characters:
+Keep top-level list items unindented and indent nested sub-bullets and nested
+numbered list items beneath a parent list item with exactly four spaces, never
+tab characters:
 
 ```markdown
 Appendix:

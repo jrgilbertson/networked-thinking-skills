@@ -20,7 +20,7 @@ TIMESTAMP_PREFIX_RE = re.compile(r"^\d{12}\s+")
 BACK_LINE_RE = re.compile(r"^[ \t]*Back:[ \t]*(.*)$", re.IGNORECASE)
 EXTRA_LINE_RE = re.compile(r"^[ \t]*Extra:[ \t]*(.*)$", re.IGNORECASE)
 TRAILING_LABEL_LINE_RE = re.compile(
-    r"^(?:appendix|sources?):?[ \t]*$",
+    r"^(?:appendix:|sources?:?)[ \t]*$",
     re.IGNORECASE,
 )
 DISPLAY_MATH_FENCE_RE = re.compile(r"^[ \t]*\$\$[ \t]*$")
@@ -594,12 +594,13 @@ def _dae_analysis_from_components(
 def _dae_heading_sections(markdown: str) -> dict[str, str]:
     _, body = extract_frontmatter(markdown)
     body_lines = body.splitlines()
+    structural_lines = _structural_markdown(markdown).splitlines()
     heading_lines = [
         (line_number, level, heading.casefold())
         for line_number, level, heading in extract_structural_heading_lines(markdown)
     ]
     first_trailing_label: int = len(body_lines)
-    for i, line in enumerate(body_lines):
+    for i, line in enumerate(structural_lines):
         if TRAILING_LABEL_LINE_RE.match(line):
             first_trailing_label = i
             break

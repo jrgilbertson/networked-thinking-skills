@@ -382,14 +382,18 @@ class AtomicNoteSkillContractTest(unittest.TestCase):
                 self.assertIn("`- [[Target|alias]] — <why to open it>`", text)
                 self.assertIn("four spaces", text)
                 self.assertIn("never tab characters", text)
+                self.assertIn("nested numbered", text)
                 self.assertIn("Structure Notes/*.md", text)
+                self.assertIn("duplicate unaliased entry", text)
 
         self.assertIn("`Appendix:`", skill)
         self.assertNotIn("`Reference:`", skill)
         self.assertIn("four spaces", skill)
+        self.assertIn("nested numbered", skill)
         self.assertIn("`Appendix:`", remediation)
         self.assertNotIn("`Reference:`", remediation)
         self.assertNotIn("`References:`", remediation)
+        self.assertIn("nested numbered", remediation)
         self.assertIn("### Appendix", concepts)
         self.assertIn("incoming", concepts)
 

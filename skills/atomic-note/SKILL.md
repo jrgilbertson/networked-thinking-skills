@@ -55,7 +55,8 @@ authoring on its own.
    links are needed; when used, follow the doctrine's **Links, Appendix, and
    List Formatting** rules (optional Obsidian-only extras, at most one to three
    untyped `- [[Target|alias]] — <why to open it>` unmentioned links, and four
-   spaces — never tabs — for nested sub-bullets). Doctrine owns formula
+   spaces — never tabs — for nested sub-bullets and nested numbered items).
+   Doctrine owns formula
    placement, variable labels, sentence-case exceptions, and Anki visibility.
    When a formula completes the definition, put it in the Definition after a
    prose-first sentence. Write equations as LaTeX.

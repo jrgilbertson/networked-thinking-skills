@@ -159,7 +159,7 @@ FORMAL_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 _TRAILING_LABEL_RE = re.compile(
-    r"^(?:#{1,6}[ \t]+)?(?:appendix|sources?):?[ \t]*$",
+    r"^(?:#{1,6}[ \t]+(?:appendix:?|sources?:?)|(?:appendix:|sources?:?))[ \t]*$",
     re.IGNORECASE,
 )
 _SINGLE_LINE_DISPLAY_MATH_RE = re.compile(r"^[ \t]*\$\$.+\$\$[ \t]*$")

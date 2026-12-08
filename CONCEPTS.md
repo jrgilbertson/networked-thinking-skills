@@ -24,7 +24,7 @@ The canonical Networked Thinking filename uses a timestamp followed by the reade
 ### Structure Note
 A hub note that organizes **Atomic Notes** into a findable topic or review area for learner-chosen conceptual navigation, factual recall, trivia review, or a mix.
 
-Its breadth is intentional; **DAE** and one-concept rules apply to linked **Atomic Notes**, not the Structure Note itself. Parent membership is established by incoming unaliased full-stem backlinks (`[[full note filename]]`) from the Structure Note to each child **Atomic Note**, while concept-to-concept links between **Atomic Notes** are woven inline inside **DAE** prose.
+Its breadth is intentional; **DAE** and one-concept rules apply to linked **Atomic Notes**, not the Structure Note itself. Parent membership is established by incoming backlinks from the Structure Note to each child **Atomic Note** (unaliased full-stem `[[full note filename]]` by default, or aliased when explicitly requested by the learner), while concept-to-concept links between **Atomic Notes** are woven inline inside **DAE** prose.
 
 ### Appendix
 The strictly optional, bulleted Obsidian-only trailing section (`Appendix:`) on an **Atomic Note**, placed after plain-prose **DAE** (or after an Anki `END` block) and before `Sources:`.

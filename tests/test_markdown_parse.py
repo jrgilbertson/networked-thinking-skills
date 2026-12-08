@@ -1178,6 +1178,50 @@ class DaeHeadingSectionsTest(unittest.TestCase):
         sections = _dae_heading_sections(md)
         self.assertIn("Reference:", sections.get("example", ""))
 
+    def test_bare_appendix_word_does_not_terminate_plain_prose_dae(self):
+        md = (
+            "---\ntitle: Appendix\n---\n\n"
+            "# Appendix\n\n"
+            "Appendix\n"
+            "holds supporting details that sit outside the main recall prompt.\n\n"
+            "It is like a side drawer that stores extra tools beside the workbench.\n\n"
+            "For example, a formula derivation can live after the main summary.\n"
+        )
+        analysis = analyze_dae(md)
+        self.assertTrue(analysis.present)
+        self.assertEqual(analysis.shape, "plain-prose")
+
+    def test_appendix_label_inside_html_comment_does_not_truncate_headed_section(self):
+        md = (
+            "---\ntags:\n  - atomic-note\n---\n\n"
+            "# My Note\n\n"
+            "## Definition\n\n"
+            "A concept is one clear idea.\n\n"
+            "## Analogy\n\n"
+            "<!--\nAppendix:\n-->\n"
+            "it is like a labeled jar.\n\n"
+            "## Example\n\n"
+            "For example, a concept applies here.\n"
+        )
+        sections = _dae_heading_sections(md)
+        self.assertIn("it is like a labeled jar.", sections.get("analogy", ""))
+        self.assertTrue(dae_section_starts_lowercase(md))
+
+    def test_appendix_label_inside_fenced_code_does_not_truncate_headed_section(self):
+        md = (
+            "---\ntags:\n  - atomic-note\n---\n\n"
+            "# My Note\n\n"
+            "## Definition\n\n"
+            "A concept is one clear idea.\n\n"
+            "## Analogy\n\n"
+            "```markdown\nAppendix:\n```\n\n"
+            "It is like a labeled jar.\n\n"
+            "## Example\n\n"
+            "For example, a concept applies here.\n"
+        )
+        sections = _dae_heading_sections(md)
+        self.assertIn("It is like a labeled jar.", sections.get("analogy", ""))
+
 
 TAB = "\t"
 
