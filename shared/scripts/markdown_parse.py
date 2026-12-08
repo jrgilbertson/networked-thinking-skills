@@ -19,10 +19,10 @@ CLOZE_RE = re.compile(r"\{\{c\d+::(.*?)(?:::.*?)?\}\}")
 TIMESTAMP_PREFIX_RE = re.compile(r"^\d{12}\s+")
 BACK_LINE_RE = re.compile(r"^[ \t]*Back:[ \t]*(.*)$", re.IGNORECASE)
 EXTRA_LINE_RE = re.compile(r"^[ \t]*Extra:[ \t]*(.*)$", re.IGNORECASE)
-# Matches a plain trailing Reference:/Sources: label line.
+# Matches a plain trailing Appendix:/Sources: label line.
 # Used to clamp DAE boundaries so label content is not counted as DAE text.
 TRAILING_LABEL_LINE_RE = re.compile(
-    r"^(?:reference|source)s?:?[ \t]*$",
+    r"^(?:appendix|sources?):?[ \t]*$",
     re.IGNORECASE,
 )
 TARGET_DECK_LINE_RE = re.compile(r"^[ \t]*TARGET DECK:[^\r\n]*$", re.IGNORECASE)
@@ -581,7 +581,7 @@ def _dae_heading_sections(markdown: str) -> dict[str, str]:
         for line_number, level, heading in extract_structural_heading_lines(markdown)
     ]
     # Pre-compute the first trailing-label line index so each section can be
-    # clamped to exclude plain trailing Reference:/Sources: label content.
+    # clamped to exclude plain trailing Appendix:/Sources: label content.
     first_trailing_label: int = len(body_lines)
     for i, line in enumerate(body_lines):
         if TRAILING_LABEL_LINE_RE.match(line):

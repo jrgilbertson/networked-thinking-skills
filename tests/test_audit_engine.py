@@ -1498,11 +1498,11 @@ A reference-backed note keeps one durable idea in visible DAE paragraphs before 
 
 A reference-backed note is like a museum placard: the caption explains the piece before the credit line.
 
-For example, a note can define a concept, link a sibling under Reference, and list an origin under Sources.
+For example, a note can define a concept, link a contrast under Appendix, and list an origin under Sources.
 
-Reference:
+Appendix:
 
-- Related: [[Atomic Note Quality]].
+- [[Atomic Note Quality|Atomic note quality]] — compare against vault-wide review criteria.
 
 Sources:
 
@@ -1733,30 +1733,116 @@ Use situation, task, action, and result.
             text=True,
         )
 
-    def test_factual_risk_skips_reference_and_sources_sections(self):
+    def test_factual_risk_skips_appendix_and_sources_sections(self):
         body = (
             "A concept is one clear idea stated plainly.\n\n"
-            "Reference:\n"
+            "Appendix:\n"
             "- The Earth formed about 4.5 billion years ago.\n\n"
             "Sources:\n"
             "1. A source claiming the Great Wall is visible from orbit.\n"
         )
         joined = " ".join(_factual_risk_sentences(body))
-        self.assertNotIn("4.5 billion", joined)   # Reference: content stripped
+        self.assertNotIn("4.5 billion", joined)   # Appendix: content stripped
         self.assertNotIn("Great Wall", joined)    # Sources: content stripped
 
-    def test_early_reference_label_does_not_strip_later_prose(self):
-        # Bug 2: an early Reference: label followed by later sentence prose must
+    def test_factual_risk_does_not_strip_legacy_reference_label(self):
+        body = (
+            "A concept is one clear idea stated plainly.\n\n"
+            "Reference:\n"
+            "- The Earth formed about 4.5 billion years ago.\n"
+        )
+        joined = " ".join(_factual_risk_sentences(body))
+        self.assertIn("4.5 billion", joined)
+
+    def test_factual_risk_strips_appendix_with_unindented_multiline_display_math(self):
+        body = (
+            "Exponential decay shrinks a quantity by a fixed fraction each step.\n\n"
+            "Appendix:\n"
+            "- Caveat: The Earth formed about 4.5 billion years ago.\n"
+            "$$\n"
+            "t_{1/2} = \\frac{\\ln 2}{\\lambda}\n"
+            "$$\n"
+            "- Follow-up caveat: NASA launched Voyager in 1977.\n\n"
+            "Sources:\n"
+            "1. Synthetic Applied Math Primer.\n"
+        )
+        joined = " ".join(_factual_risk_sentences(body))
+        self.assertNotIn("4.5 billion", joined)
+        self.assertNotIn("Voyager", joined)
+        self.assertIn("Exponential decay", joined)
+
+    def test_factual_risk_strips_appendix_with_single_line_and_indented_display_math(self):
+        body = (
+            "A geometric rule connects side lengths in a right triangle.\n\n"
+            "Appendix:\n"
+            "- Single-line form: The Earth formed about 4.5 billion years ago.\n"
+            "$$a^2 + b^2 = c^2$$\n"
+            "- Indented form:\n"
+            "    $$\n"
+            "    c = \\sqrt{a^2 + b^2}\n"
+            "    $$\n"
+            "- Extra caveat: NASA launched Voyager in 1977.\n"
+        )
+        joined = " ".join(_factual_risk_sentences(body))
+        self.assertNotIn("4.5 billion", joined)
+        self.assertNotIn("Voyager", joined)
+        self.assertIn("geometric rule", joined)
+
+    def test_strip_trailing_preserves_unclosed_display_math_in_appendix(self):
+        body = (
+            "A concept is defined cleanly.\n\n"
+            "$$\n"
+            "x = 1\n"
+            "$$\n\n"
+            "The system always guarantees consistency across nodes.\n\n"
+            "Appendix:\n"
+            "- Caveat with unclosed display math:\n"
+            "$$\n"
+            "y = 2\n"
+        )
+        stripped = strip_trailing_reference_sections(body)
+        self.assertEqual(stripped, body)
+        self.assertIn("always guarantees consistency", " ".join(_factual_risk_sentences(body)))
+
+    def test_strip_trailing_preserves_unclosed_display_math_fence_at_eof(self):
+        body = (
+            "A concept is defined cleanly.\n\n"
+            "$$\n"
+            "x = 1\n"
+            "$$\n\n"
+            "The system always guarantees consistency across nodes.\n\n"
+            "Appendix:\n"
+            "- Caveat with stray closing fence:\n"
+            "$$\n"
+        )
+        stripped = strip_trailing_reference_sections(body)
+        self.assertEqual(stripped, body)
+
+    def test_strip_trailing_preserves_body_display_math_before_sources(self):
+        body = (
+            "A concept is defined cleanly.\n\n"
+            "$$\n"
+            "E = mc^2\n"
+            "$$\n\n"
+            "Sources:\n"
+            "1. Synthetic Physics Primer.\n"
+        )
+        stripped = strip_trailing_reference_sections(body)
+        self.assertIn("E = mc^2", stripped)
+        self.assertNotIn("Synthetic Physics Primer", stripped)
+
+    def test_early_appendix_label_does_not_strip_later_prose(self):
+        # An early Appendix: label followed by later sentence prose must
         # NOT cause the later prose to be stripped from factual-risk analysis.
         body = (
-            "Reference:\n"
-            "- This is a bibliographic entry.\n\n"
+            "Appendix:\n"
+            "- This is a supporting entry.\n\n"
             "The system always guarantees consistency across nodes.\n"
         )
         sentences = " ".join(_factual_risk_sentences(body))
         self.assertIn("always guarantees consistency", sentences)
 
-    def test_basic_card_dae_with_reference_and_sources_is_valid(self):
+    def test_basic_card_dae_with_appendix_and_sources_is_valid(self):
         content = (
             "---\naliases:\n  - concept\ntags:\n  - atomic-note\n---\n\n"
             "# Concept\n\n"
@@ -1766,45 +1852,39 @@ Use situation, task, action, and result.
             "It is like one labeled jar in a pantry.\n\n"
             "For example, a note names the idea and shows a concrete case.\n\n"
             "END\n\n"
-            "Reference:\n- Related: [[Atomic Note Quality]].\n\n"
+            "Appendix:\n- [[Atomic Note Quality|Atomic note quality]] — contrast with vault-wide quality checks.\n\n"
             "Sources:\n1. Synthetic source.\n"
         )
-        row = self.audit_single_note(content, stem="202601010110 Reference and sources note")
+        row = self.audit_single_note(content, stem="202601010110 Appendix and sources note")
         codes = {finding["code"] for finding in row["findings"]}
         self.assertNotIn("invalid_dae", codes)
         self.assertNotIn("misfiled_reference", codes)
 
-    # --- BUG A: _dae_section_word_counts must not count trailing Reference:/Sources: ---
+    # --- BUG A: _dae_section_word_counts must not count trailing Appendix:/Sources: ---
 
-    def test_dae_section_word_counts_excludes_trailing_reference_and_sources(self):
-        """BUG A: trailing Reference:/Sources: lines must not inflate example word count."""
+    def test_dae_section_word_counts_excludes_trailing_appendix_and_sources(self):
+        """BUG A: trailing Appendix:/Sources: lines must not inflate example word count."""
         body = (
             "## Example\n\n"
             "For example, alpha beta gamma.\n\n"
-            "Reference:\n"
+            "Appendix:\n"
             "- delta epsilon zeta eta theta\n\n"
             "Sources:\n"
             "1. iota kappa lambda mu nu\n"
         )
         counts = _dae_section_word_counts(body)
         example_count = counts.get("example", 0)
-        # The example prose has exactly 5 words: alpha beta gamma (3) +
-        # "For example," counts too → count_rendered_words will give us the true number.
-        # What we assert is that the trailing-label words are NOT included.
-        # The trailing content adds 10 extra words (delta epsilon zeta eta theta
-        # iota kappa lambda mu nu).  If the bug is present the count will be ≥ 15;
-        # the correct count should be ≤ 5 (just the example prose).
         self.assertLessEqual(
             example_count,
             5,
             f"Expected example word count ≤ 5 (prose only), got {example_count}; "
-            "trailing Reference:/Sources: content is being counted.",
+            "trailing Appendix:/Sources: content is being counted.",
         )
 
     # --- BUG B: strip_trailing_reference_sections must not strip plain trailing lists ---
 
     def test_strip_trailing_reference_sections_does_not_strip_plain_trailing_list(self):
-        """BUG B: a note ending in a bulleted list with no Reference:/Sources: label
+        """BUG B: a note ending in a bulleted list with no Appendix:/Sources: label
         must NOT have that list stripped by strip_trailing_reference_sections."""
         body = (
             "A definition.\n\n"
