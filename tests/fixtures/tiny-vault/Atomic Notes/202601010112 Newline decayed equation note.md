@@ -17,10 +17,6 @@ neither half reads.
 For example, a note meant to carry $a\neq b$ instead ends one line at $a
 eq b$, which leaves the comparison as plain letters on the card.
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture handbook, 2026.

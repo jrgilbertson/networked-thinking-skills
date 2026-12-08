@@ -102,6 +102,32 @@ class FixtureVaultTest(unittest.TestCase):
         self.assertIn(r"\neq", newline_findings["decayed_latex_command"])
         self.assertNotIn("decayed_latex_command", quoted_codes)
 
+    def test_fixture_vault_uses_appendix_and_prose_first_inline_linking(self):
+        for rel_path, text in relative_markdown_files(CHECKED_IN_VAULT).items():
+            with self.subTest(path=rel_path):
+                self.assertNotIn("Reference:", text)
+
+        clean_note = (
+            CHECKED_IN_VAULT
+            / "Atomic Notes"
+            / "202601010101 A clean atomic note explains one durable idea in plain language "
+            "and keeps the claim small enough to test against examples.md"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("Appendix:", clean_note)
+        self.assertIn("|examples]]", clean_note)
+
+        appendix_note = (
+            CHECKED_IN_VAULT
+            / "Atomic Notes"
+            / "202601010110 A source-backed atomic note keeps one durable idea in DAE form "
+            "and adds optional trailing sections for connections and provenance.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("\nAppendix:\n", appendix_note)
+        self.assertIn("\n    - ", appendix_note)
+        self.assertIn("\n$$\n", appendix_note)
+        self.assertIn(" — ", appendix_note)
+        self.assertNotIn("\t-", appendix_note)
+
 
 if __name__ == "__main__":
     unittest.main()

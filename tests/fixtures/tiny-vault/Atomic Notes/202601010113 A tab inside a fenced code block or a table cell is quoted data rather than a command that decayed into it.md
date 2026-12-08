@@ -24,10 +24,6 @@ them on sight:
 |---|---|
 | 3	imes 4 | a tab standing where `\times` should begin |
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture handbook, 2026.

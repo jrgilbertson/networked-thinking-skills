@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -112,7 +113,7 @@ class AuditEngineTest(unittest.TestCase):
         _, manifest = audit_vault(FIXTURE_VAULT, run_id="test-run")
 
         self.assertEqual(row["schema_version"], "1.0.0")
-        self.assertEqual(row["doctrine_version"], "1.0.9")
+        self.assertEqual(row["doctrine_version"], "2.0.0")
         self.assertEqual(row["rubric_version"], "1.0.4")
         self.assertEqual(row["prompt_version"], "1.0.6")
         self.assertEqual(manifest["schema_version"], "1.0.0")
@@ -421,11 +422,13 @@ END
             note_path = FIXTURE_VAULT / row["note_path"]
             body = note_path.read_text(encoding="utf-8").split("---", 2)[2].strip()
             definition = body.partition("\n")[2].strip().split("\n\n", 1)[0]
-            definition_sentence = " ".join(definition.splitlines()).removesuffix(".")
+            definition_sentence = " ".join(definition.splitlines())
+            rendered_sentence = re.sub(r"\[\[[^|\]]+\|([^\]]+)\]\]", r"\1", definition_sentence)
+            rendered_sentence = re.sub(r"\[\[([^\]]+)\]\]", r"\1", rendered_sentence).removesuffix(".")
             filename_text = note_path.stem[13:]
 
             with self.subTest(note_path=row["note_path"]):
-                self.assertEqual(filename_text, definition_sentence)
+                self.assertEqual(filename_text, rendered_sentence)
 
     def test_content_hash_uses_normalized_note_text(self):
         with tempfile.TemporaryDirectory() as tmp:

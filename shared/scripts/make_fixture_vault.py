@@ -22,17 +22,13 @@ tags:
 # Clean DAE note
 
 A clean atomic note explains one durable idea in plain language and keeps the
-claim small enough to test against examples.
+claim small enough to test against [[202601010110 A source-backed atomic note keeps one durable idea in DAE form and adds optional trailing sections for connections and provenance|examples]].
 
 It is like labeling one jar in a pantry instead of writing a recipe across every
 container.
 
 For example, a note about "good atomic note quality" names the quality, shows a
 useful contrast, and links to [[Atomic Note Quality]] for review context.
-
-Reference:
-
-- [[Atomic Note Quality]]
 
 Sources:
 
@@ -129,10 +125,6 @@ This is like claiming one pair of shoes fits every person in every race.
 For example, a learner who improves with spaced repetition proves that every
 learner will improve with any memory technique.
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture claim log, 2026.
@@ -160,10 +152,6 @@ What should an optional Anki card test?
 Back: The central claim of the note.
 END
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture handbook, 2026.
@@ -188,10 +176,6 @@ Basic
 What is wrong with this card?
 Back: It starts but never ends.
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture handbook, 2026.
@@ -213,22 +197,18 @@ It is like checking a single ingredient before adding it to a recipe.
 For example, this is an overlap candidate for the quality criteria collected in
 [[Atomic Note Quality]] and may duplicate the clean DAE example.
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture handbook, 2026.
 """,
-    "Atomic Notes/202601010110 A source-backed atomic note keeps one durable idea in DAE form and adds optional trailing sections for connections and provenance.md": """---
+    "Atomic Notes/202601010110 A source-backed atomic note keeps one durable idea in DAE form and adds optional trailing sections for connections and provenance.md": r"""---
 aliases:
-  - reference and sources example
+  - appendix and sources example
 tags:
   - atomic-note
 ---
 
-# Reference and sources note
+# Appendix and sources note
 
 A source-backed atomic note keeps one durable idea in DAE form and adds optional
 trailing sections for connections and provenance.
@@ -236,12 +216,19 @@ trailing sections for connections and provenance.
 It is like a museum placard: the caption explains the piece while a small line
 beneath it credits where the piece came from.
 
-For example, a note defines a concept, links to a sibling note under Reference,
-and lists its origin under Sources.
+For example, a note defines a concept, links mentioned ideas inline, places
+non-card extras under Appendix, and lists its origin under Sources.
 
-Reference:
+Appendix:
 
-- Related: [[202601010101 A clean atomic note explains one durable idea in plain language and keeps the claim small enough to test against examples]].
+- Authoring caveats:
+    - Keep top-level bullets unindented.
+    - Indent nested sub-bullets with four spaces rather than tabs.
+- Deterministic score form:
+$$
+S = 100 - \sum_{i=1}^{k} L_i
+$$
+- [[202601010107 Optional Anki cards can reinforce an atomic note when the prompt tests the central claim instead of repeating the heading|Optional Anki note]] — contrast when a concept also carries an optional flashcard block.
 
 Sources:
 
@@ -266,10 +253,6 @@ the thing that gave the number meaning does not.
 For example, a note meant to carry $3 \times 4 = 12$ instead holds
 $3 {DECAYED_TAB}imes 4 = 12$, and the card built from it renders 3imes4.
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture handbook, 2026.
@@ -292,10 +275,6 @@ neither half reads.
 
 For example, a note meant to carry $a\neq b$ instead ends one line at $a
 eq b$, which leaves the comparison as plain letters on the card.
-
-Reference:
-
-- [[Atomic Note Quality]]
 
 Sources:
 
@@ -326,10 +305,6 @@ them on sight:
 | Quoted bytes | Reading |
 |---|---|
 | 3{DECAYED_TAB}imes 4 | a tab standing where `\times` should begin |
-
-Reference:
-
-- [[Atomic Note Quality]]
 
 Sources:
 
@@ -377,9 +352,11 @@ Compare the idea to a familiar situation.
 
 Show the idea in a concrete case.
 
-Reference:
+Appendix:
 
-- [[Related note]]
+- Optional Obsidian-only extras:
+    - Indent nested sub-bullets with four spaces, never tabs.
+- [[Unmentioned contrast note|Contrast note]] — why to open this note.
 
 Sources:
 
