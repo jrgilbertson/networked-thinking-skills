@@ -121,7 +121,8 @@ rendered cloze-bearing Definition sentence for `Cloze`.
 
 Compare the timestamp-stripped filename with that reader-visible source without
 its final period. Exclude only the timestamp, `.md` extension, Markdown
-wrappers, Anki cloze syntax, and final period. All other visible words,
+wrappers, wikilink brackets and targets (rendering `[[Target|alias]]` to
+`alias`), Anki cloze syntax, and final period. All other visible words,
 capitalization, punctuation, and word order must match. Separately compare the
 YAML `title` with the H1 short concept name, then compare their shared short
 concept with the Definition's concept.
