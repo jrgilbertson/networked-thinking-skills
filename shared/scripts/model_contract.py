@@ -20,7 +20,7 @@ MODEL_JUDGMENT_REQUIRED = {
     "evidence",
 }
 MODEL_JUDGMENT_SCHEMA_VERSION = "3.0.0"
-MODEL_PROMPT_VERSION = "2.0.0"
+MODEL_PROMPT_VERSION = "2.0.1"
 PROVENANCE_KEYS = {"content_hash", "cache_key", "model_identity", "runner_identity", "run_id"}
 FINDING_REQUIRED = {"code", "message"}
 FINDING_ALLOWED = FINDING_REQUIRED | {"evidence"}

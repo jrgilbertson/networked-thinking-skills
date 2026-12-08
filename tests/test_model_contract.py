@@ -3,7 +3,11 @@ from copy import deepcopy
 from pathlib import Path
 import unittest
 
-from shared.scripts.model_contract import build_cache_key, validate_model_judgment
+from shared.scripts.model_contract import (
+    MODEL_PROMPT_VERSION,
+    build_cache_key,
+    validate_model_judgment,
+)
 from shared.scripts.schema_validation import ValidationError
 
 
@@ -127,6 +131,9 @@ class ModelContractTest(unittest.TestCase):
         self.assertEqual(set(evidence["properties"]), {"excerpt", "reason"})
         self.assertNotIn("source", evidence["properties"])
         self.assertNotIn("quote", evidence["properties"])
+
+    def test_active_model_prompt_version_is_2_0_1(self):
+        self.assertEqual(MODEL_PROMPT_VERSION, "2.0.1")
 
 
 if __name__ == "__main__":
