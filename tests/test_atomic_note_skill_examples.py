@@ -9,6 +9,7 @@ FIXTURE_DIR = ROOT / "tests/fixtures/atomic-note-skill"
 NAMING_FIXTURE_PATH = FIXTURE_DIR / "filename-definition-alignment.json"
 RECALL_FIXTURE_PATH = FIXTURE_DIR / "recall-friendly-structure-note.json"
 STRUCTURE_LINK_FIXTURE_PATH = FIXTURE_DIR / "structure-note-link.json"
+APPENDIX_LINKING_FIXTURE_PATH = FIXTURE_DIR / "appendix-and-inline-linking.json"
 
 
 def normalized_text(path):
@@ -38,6 +39,9 @@ class AtomicNoteSkillContractTest(unittest.TestCase):
         cls.recall_fixture = json.loads(RECALL_FIXTURE_PATH.read_text(encoding="utf-8"))
         cls.structure_link_fixture = json.loads(
             STRUCTURE_LINK_FIXTURE_PATH.read_text(encoding="utf-8")
+        )
+        cls.appendix_linking_fixture = json.loads(
+            APPENDIX_LINKING_FIXTURE_PATH.read_text(encoding="utf-8")
         )
 
     def test_guidance_supports_recall_friendly_structure_notes(self):
@@ -354,6 +358,78 @@ class AtomicNoteSkillContractTest(unittest.TestCase):
             invalid["required_action"],
             "redraft_first_sentence_with_learner",
         )
+
+    def test_guidance_cuts_over_to_appendix_prose_first_linking_and_four_space_nesting(self):
+        doctrine = normalized_text(ROOT / "shared/references/doctrine.md")
+        installed_doctrine = normalized_text(ROOT / "skills/atomic-note/references/doctrine.md")
+        remediation = normalized_text(ROOT / "shared/references/remediation-context.md")
+        skill = normalized_text(ROOT / "skills/atomic-note/SKILL.md")
+        concepts = normalized_text(ROOT / "CONCEPTS.md")
+
+        for text_name, text in (
+            ("doctrine", doctrine),
+            ("installed_doctrine", installed_doctrine),
+        ):
+            with self.subTest(doc=text_name):
+                self.assertIn("`Appendix:`", text)
+                self.assertNotIn("`Reference:`", text)
+                self.assertIn("`[[Target|alias]]`", text)
+                self.assertIn("Definition, Analogy, and Example", text)
+                self.assertIn("meta-navigation prose", text)
+                self.assertIn("Cloze", text)
+                self.assertIn("`{{c1::...}}`", text)
+                self.assertIn("one to three", text)
+                self.assertIn("`- [[Target|alias]] — <why to open it>`", text)
+                self.assertIn("four spaces", text)
+                self.assertIn("never tab characters", text)
+                self.assertIn("Structure Notes/*.md", text)
+
+        self.assertIn("`Appendix:`", skill)
+        self.assertNotIn("`Reference:`", skill)
+        self.assertIn("four spaces", skill)
+        self.assertIn("`Appendix:`", remediation)
+        self.assertNotIn("`Reference:`", remediation)
+        self.assertNotIn("`References:`", remediation)
+        self.assertIn("### Appendix", concepts)
+        self.assertIn("incoming", concepts)
+
+    def test_synthetic_appendix_and_inline_linking_examples_enforce_contract(self):
+        fixture = self.appendix_linking_fixture
+        valid_no_appendix = fixture["valid_inline_no_appendix"]
+        valid_appendix = fixture["valid_appendix_with_math_and_contrast"]
+        valid_cloze = fixture["valid_cloze_inline_linking"]
+
+        # Valid inline-linked note omits Appendix: and matches rendered filename
+        self.assertNotIn("\nAppendix:\n", valid_no_appendix["content"])
+        self.assertNotIn("\nReference:\n", valid_no_appendix["content"])
+        self.assertEqual(
+            filename_definition_text(valid_no_appendix["path"]),
+            rendered_definition_filename_text(valid_no_appendix["definition_first_sentence"]),
+        )
+        for target in valid_no_appendix["expected_inline_targets"]:
+            self.assertIn(f"[[{target}|", valid_no_appendix["content"])
+
+        # Valid Appendix: note uses four-space nested bullets, zero tabs, display math, and em-dash link context
+        appendix_body = valid_appendix["content"].split("\nAppendix:\n", 1)[1].split("\nSources:\n", 1)[0]
+        self.assertNotRegex(appendix_body, r"(?m)^\t+[-*+]")
+        self.assertRegex(appendix_body, r"(?m)^    - ")
+        self.assertIn("$$\n", appendix_body)
+        em_dash_links = re.findall(r"(?m)^- \[\[[^|\]]+\|[^\]]+\]\] — .+$", appendix_body)
+        self.assertEqual(len(em_dash_links), valid_appendix["expected_appendix_link_count"])
+        self.assertNotIn("- Related:", appendix_body)
+
+        # Valid Cloze note never wraps a cloze deletion in a wikilink
+        self.assertNotRegex(valid_cloze["card_body"], r"\[\[[^\]]*\{\{c\d+::")
+        self.assertNotRegex(valid_cloze["card_body"], r"\{\{c\d+::[^}]*\[\[")
+        self.assertIn("[[", valid_cloze["card_body"])
+        self.assertIn("[[", valid_cloze["extra"])
+
+        # Invalid examples explicitly demonstrate the banned anti-patterns
+        invalids = {entry["id"]: entry["content"] for entry in fixture["invalid_examples"]}
+        self.assertIn("- Related:", invalids["clique_related_dump"])
+        self.assertRegex(invalids["tab_indented_sub_bullets"], r"(?m)^\t+- ")
+        self.assertRegex(invalids["meta_navigation_prose"], r"See \[\[[^\]]+\]\] for details")
+        self.assertRegex(invalids["cloze_wrapped_in_wikilink"], r"\[\[[^\]]*\{\{c\d+::")
 
 
 if __name__ == "__main__":

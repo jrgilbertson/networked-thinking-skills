@@ -1,0 +1,48 @@
+{
+  "scope": "Synthetic atomic-note authoring examples covering prose-first inline linking, Cloze safety, optional Appendix:, em-dash link context, and four-space nested list indentation.",
+  "valid_inline_no_appendix": {
+    "path": "Atomic Notes/202601020900 Signal decay reduces message clarity as distance or elapsed time grows.md",
+    "content": "---\ntitle: Signal decay\naliases:\n  - Attenuation\n---\n\n# Signal decay\n\nSignal decay reduces [[202601020800 Message clarity measures how reliably a receiver recovers the original payload|message clarity]] as distance or elapsed time grows.\n\nSignal decay is like a spoken shout fading across a wide field, where each extra meter leaves fewer crisp syllables for the listener to catch.\n\nFor example, a battery sensor transmitting over a noisy warehouse link loses frame integrity beyond 40 meters unless a [[202601020830 Relay repeater regenerates a weakened signal before forwarding it|relay repeater]] boosts the packet.\n\nSources:\n1. Synthetic Signal Systems Handbook, Chapter 4.\n",
+    "definition_first_sentence": "Signal decay reduces [[202601020800 Message clarity measures how reliably a receiver recovers the original payload|message clarity]] as distance or elapsed time grows.",
+    "expected_has_appendix": false,
+    "expected_inline_targets": [
+      "202601020800 Message clarity measures how reliably a receiver recovers the original payload",
+      "202601020830 Relay repeater regenerates a weakened signal before forwarding it"
+    ]
+  },
+  "valid_appendix_with_math_and_contrast": {
+    "path": "Atomic Notes/202601020915 Exponential decay models a quantity shrinking by a fixed fraction each step.md",
+    "content": "---\ntitle: Exponential decay\naliases:\n  - Fractional decay\n---\n\n# Exponential decay\n\nExponential decay models a quantity shrinking by a fixed fraction each step. It is $N(t) = N_0 e^{-\\lambda t}$, where $N_0$ is the starting amount, $\\lambda$ is the decay rate, and $t$ is elapsed time.\n\nExponential decay is like pouring out half the water in a pitcher every hour, where the remaining volume shrinks rapidly at first and then tapers smoothly.\n\nFor example, with $N_0 = 100$ units and $\\lambda = 0.25$ per hour, roughly 37 units remain after $t = 4$ hours because [[202601020900 Signal decay reduces message clarity as distance or elapsed time grows|signal decay]] compounds continuously.\n\nAppendix:\n- Caveats when checking discrete logs:\n    - Convert step ratios into continuous rates before comparing across intervals.\n    - Keep units for $\\lambda$ and $t$ reciprocal so the exponent stays dimensionless.\n- Half-life form:\n$$\nt_{1/2} = \\frac{\\ln 2}{\\lambda}\n$$\n- [[202601020930 Linear decay subtracts a fixed constant amount at every step|Linear decay]] — contrast when a quantity drops by a constant amount rather than a constant fraction.\n\nSources:\n1. Synthetic Applied Math Primer, Section 2.3.\n",
+    "expected_has_appendix": true,
+    "expected_appendix_link_count": 1,
+    "expected_tab_indented_bullets": 0
+  },
+  "valid_cloze_inline_linking": {
+    "card_body": "A {{c1::circuit breaker}} halts repeated calls to a failing [[202601020945 Downstream service handles delegated work behind an internal boundary|downstream service]].",
+    "extra": "A circuit breaker is like a home fuse that trips before overloaded wiring overheats.\n\nFor example, an API gateway opens the circuit after five timeouts to protect [[202601020950 Queue depth tracks pending tasks waiting for a worker|queue depth]].",
+    "expected_cloze_wraps_wikilink": false,
+    "expected_alias_spoils_cloze": false
+  },
+  "invalid_examples": [
+    {
+      "id": "clique_related_dump",
+      "reason": "Repeats concepts already mentioned in DAE prose under a bare - Related: footer instead of linking inline.",
+      "content": "# Signal decay\n\nSignal decay reduces message clarity as distance or elapsed time grows.\n\nSignal decay is like a shout fading across a field.\n\nFor example, a sensor loses integrity beyond 40 meters unless a relay repeater boosts the packet.\n\nAppendix:\n- Related:\n    - [[202601020800 Message clarity measures how reliably a receiver recovers the original payload|Message clarity]]\n    - [[202601020830 Relay repeater regenerates a weakened signal before forwarding it|Relay repeater]]\n"
+    },
+    {
+      "id": "tab_indented_sub_bullets",
+      "reason": "Uses tab characters instead of four spaces for nested list indentation.",
+      "content": "Appendix:\n- Caveats:\n\t- Never indent nested sub-bullets with tabs.\n"
+    },
+    {
+      "id": "meta_navigation_prose",
+      "reason": "Uses forbidden meta-navigation prose inside DAE paragraphs.",
+      "content": "Signal decay reduces clarity. See [[202601020830 Relay repeater regenerates a weakened signal before forwarding it|relay repeater]] for details."
+    },
+    {
+      "id": "cloze_wrapped_in_wikilink",
+      "reason": "Wraps a Cloze deletion inside a wikilink or spoils the clozed term via the link alias.",
+      "content": "A [[202601020940 Circuit breaker|{{c1::circuit breaker}}]] stops repeated calls."
+    }
+  ]
+}

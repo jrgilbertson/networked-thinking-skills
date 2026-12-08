@@ -14,11 +14,13 @@ An atomic note captures one durable concept in DAE format: Definition, Analogy, 
 - Agent-access source lines, such as `Codex 5.5 last accessed [[YYYY-MM-DD]]`,
   use the actual local date when the note is created or edited, not a copied
   example date from prior work.
-- Optional `Reference:` section (singular label, bulleted) after the DAE prose,
-  or after the Anki `END` block when Anki is present, and before `Sources:`, for
-  related atomic notes, figures, and compact Obsidian-only extras (alternate
-  formula forms, long displays, lookup tables, commands, worked-example steps)
-  that are not the claim tested on the card.
+- Optional `Appendix:` section (singular label, strictly optional, bulleted)
+  after plain-prose DAE, or after the Anki `END` block when Anki is present,
+  and before `Sources:`, for Obsidian-only extras (caveats, figures, alternate
+  formula forms, long displays, lookup tables, commands, worked-example steps,
+  and at most one to three unmentioned links with em-dash link context) that
+  are not tested on the card. Omit `Appendix:` when no non-card extras or
+  unmentioned links are needed.
 
 ## Learner Purpose and Structure Notes
 
@@ -39,7 +41,7 @@ fact supports adding a card, while the Anki-YAGNI check still prevents turning
 every available fact into one by default.
 
 Durable knowledge and memorization are separate choices. Keep useful official
-calculations, alternate formulas, and lookup details in `Reference:` when they
+calculations, alternate formulas, and lookup details in `Appendix:` when they
 support the concept but are not the recall target. Keep an equation in the
 Definition when it is needed to define the concept, as specified below; that
 does not by itself justify a dedicated formula card. Favor understanding and
@@ -74,7 +76,7 @@ and a first word with no letter to capitalize, such as a numeral or a URL
   leave equation and gloss off that sentence. For Cloze-only DAE, the naming
   table still uses the rendered cloze-bearing sentence. Stay inside 10-50
   rendered words by tightening prose; keep the primary formula in Definition
-  rather than only in `Reference:`. Example, one paragraph, two sentences
+  rather than only in `Appendix:`. Example, one paragraph, two sentences
   (filename uses only the first): Binomial standard deviation measures spread
   for a fixed number of independent trials. It is $\sqrt{np(1-p)}$, where $n$
   is the number of trials and $p$ is the probability of success. Prefer a
@@ -119,7 +121,8 @@ Atomic notes use two separate matching pairs:
 
 - The timestamp-prefixed filename uses the reader-visible wording of the
   applicable Definition source without its final period. The timestamp, `.md`
-  extension, Markdown wrappers, and Anki cloze syntax are not part of that
+  extension, Markdown wrappers, wikilink brackets and targets (rendering
+  `[[Target|alias]]` to `alias`), and Anki cloze syntax are not part of that
   comparison. Compare cloze text as a reader sees it. All other visible words,
   capitalization, punctuation, and word order must match.
 - The YAML `title` and H1 use the same short concept name. That short concept
@@ -172,7 +175,9 @@ formula will not show during review.
 and Example behind `Extra:` so Anki does not reveal them while testing the cloze
 fields. Do not place an unclozed primary formula on the cloze question side if
 it would reveal the deletion; cloze the formula tokens, rephrase, or put the
-formula in `Extra:` when it would leak the answer.
+formula in `Extra:` when it would leak the answer. Never wrap a `{{c1::...}}`
+deletion in a wikilink, and never spoil a clozed answer through a wikilink
+alias; link only non-clozed words in the card body or terms inside `Extra:`.
 
 For `Cloze` cards, write the `Extra:` content as normal DAE prose. Put the
 Analogy immediately after `Extra:` or in the first paragraph after it, then put
@@ -238,15 +243,44 @@ the learner's decision before removing the card block or deleting the note.
 Do not use a `DELETE` marker for this repair, because there is no existing Anki
 note to delete.
 
-Obsidian material that is not tested in Anki goes in `Reference:` after the DAE
-prose, or after Anki `END` when Anki is present, and before `Sources:`. Write a
-compact bulleted list. Typical uses: related atomic notes, figures, alternate
-formula forms, long displays, edge-case displays, lookup tables, worked-example
-calculations, syntax snippets, and commands. When a formula completes the
-concept, put it in the Definition (with labels), not only in `Reference:`. On
-Anki `Basic`, text only after `END`, only in post-Anki `Reference:`, or only in
-pre-`START` prose while absent from `Back:`, is Obsidian-only and does not
-appear during review.
+## Links, Appendix, and List Formatting
+
+Weave atomic-to-atomic concept links inline as `[[Target|alias]]` on first
+natural mention across Definition, Analogy, and Example instead of repeating
+mentioned concepts in an `Appendix:` list. Every inline wikilink must read
+naturally as part of the Definition, Analogy, or Example sentence. Never write
+meta-navigation prose inside DAE paragraphs, such as `"See [[Note]] for
+details"` or `"Details live on [[Note]]"`. Parent membership is established by
+incoming unaliased full-stem backlinks (`[[full note filename]]`) from
+`Structure Notes/*.md` rather than a forward parent link inside `Appendix:`.
+
+Obsidian material that is not tested in Anki goes in an optional `Appendix:`
+section after plain-prose DAE, or after Anki `END` when Anki is present, and
+before `Sources:`. Omit `Appendix:` completely when no non-card extras or
+unmentioned links are needed. When present, write a compact bulleted list.
+Typical non-card extras: caveats, figures, alternate formula forms, long
+displays, edge-case displays, lookup tables, worked-example calculations,
+syntax snippets, and commands. When a concept is not naturally named in DAE
+prose and is not already reachable in one hop from an existing inline link,
+`Appendix:` may include at most one to three unmentioned links formatted as
+untyped flat bullets with em-dash link context (`- [[Target|alias]] — <why to
+open it>`). Do not emit bare `- Related:` link lists, typed link prefixes such
+as `Contrast:`, nested `- Related:` groups, or redundant clique dumps. When a
+formula completes the concept, put it in the Definition (with labels), not only
+in `Appendix:`. On Anki `Basic`, text only after `END`, only in post-Anki
+`Appendix:`, or only in pre-`START` prose while absent from `Back:`, is
+Obsidian-only and does not appear during review.
+
+Keep top-level bullets unindented and indent nested sub-bullets beneath a
+parent list item with exactly four spaces, never tab characters:
+
+```markdown
+Appendix:
+- Caveats when comparing discrete logs:
+    - Convert step ratios into continuous rates before comparing across intervals.
+    - Keep time and rate units reciprocal so the exponent stays dimensionless.
+- [[202601020930 Linear decay subtracts a fixed constant amount at every step|Linear decay]] — contrast when a quantity drops by a constant amount rather than a constant fraction.
+```
 
 ## Misfiled Notes
 
