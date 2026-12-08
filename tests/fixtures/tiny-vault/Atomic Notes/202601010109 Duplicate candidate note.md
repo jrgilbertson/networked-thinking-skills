@@ -15,10 +15,6 @@ It is like checking a single ingredient before adding it to a recipe.
 For example, this is an overlap candidate for the quality criteria collected in
 [[Atomic Note Quality]] and may duplicate the clean DAE example.
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture handbook, 2026.

@@ -54,6 +54,10 @@ class FindingCodeContractTest(unittest.TestCase):
         self.assertIn("first visible DAE sentence after the H1", prompt)
         self.assertIn("first Definition sentence in `Back:`", prompt)
         self.assertIn("rendered cloze-bearing Definition sentence", prompt)
+        self.assertIn(
+            "wikilink brackets and targets (rendering `[[Target|alias]]` to `alias`)",
+            prompt,
+        )
         self.assertIn("Anki cloze syntax", prompt)
         self.assertIn("model judgment evaluates the canonical contract", prompt)
         self.assertNotIn("provided vault context", prompt)

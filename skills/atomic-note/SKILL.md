@@ -29,8 +29,10 @@ authoring on its own.
 2. **Scan nearby topics.** Search exact duplicates, likely aliases, overlapping
    concepts, neighboring topic sections, backlinks, parent structure notes,
    siblings, and prerequisites. Decide whether to improve an existing note,
-   create one, link an existing sibling or prerequisite, or create a missing
-   connective note for a related concept without an atomic home. Preserve the
+   create one, link an existing sibling or prerequisite inline in DAE prose, or
+   create a missing connective note for a related concept without an atomic
+   home. Parent membership belongs on the parent structure note as an incoming
+   backlink rather than a forward link inside the child note. Preserve the
    learner's purpose in the parent structure note. A broad parent is a
    navigation hub, not itself a DAE atomic note; apply the one-concept and DAE
    rules to each atomic child instead of narrowing or splitting the hub because
@@ -46,24 +48,32 @@ authoring on its own.
 4. **Draft the DAE and provenance.** Write Definition, Analogy, and Example
    paragraphs under the doctrine's DAE rules. For non-Anki notes, use plain
    prose after the H1 without `## Definition`, `## Analogy`, or `## Example`
-   headings. Add useful aliases, connections, numbered `Sources:`, and actual
-   agent-access dates. Use `Reference:` for optional Obsidian-only extras.
-   Doctrine owns formula placement, variable labels, sentence-case exceptions,
-   and Anki visibility. When a formula completes the definition, put it in the
-   Definition after a prose-first sentence. Write equations as LaTeX.
+   headings. Weave atomic concept links inline as `[[Target|alias]]` on first
+   natural mention across Definition, Analogy, and Example without
+   meta-navigation prose. Add useful aliases, numbered `Sources:`, and actual
+   agent-access dates. Omit `Appendix:` when no non-card extras or unmentioned
+   links are needed; when used, follow the doctrine's **Links, Appendix, and
+   List Formatting** rules (optional Obsidian-only extras, at most one to three
+   untyped `- [[Target|alias]] — <why to open it>` unmentioned links, and four
+   spaces — never tabs — for nested sub-bullets and nested numbered items).
+   Doctrine owns formula
+   placement, variable labels, sentence-case exceptions, and Anki visibility.
+   When a formula completes the definition, put it in the Definition after a
+   prose-first sentence. Write equations as LaTeX.
 5. **Check both naming pairs.** Follow the doctrine's **Naming Alignment**
    section to select the applicable Definition source for plain-prose, legacy
    headed, `Basic`, or `Cloze` notes. Match the timestamp-prefixed filename to
-   that reader-visible source without its final period, and YAML `title` to the
-   H1 short concept name. Validate the derived filename for the target vault and
-   platform; redraft an invalid Definition source with the learner. Preserve a
-   declared pre-existing filename scheme only under the doctrine's compatibility
-   exception.
-6. **Draft Anki only when selected.** Read the doctrine's
-   **Anki** section before drafting a `Basic` or `Cloze` block. For synced notes,
-   preserve useful cloze ordinals. Reducing or renumbering deletions, or changing
-   between `Basic` and `Cloze`, requires the remediation context's
-   delete-sync-recreate flow.
+   that reader-visible source without its final period (comparing inline
+   `[[Target|alias]]` links by rendered `alias` text without brackets or
+   targets), and YAML `title` to the H1 short concept name. Validate the
+   derived filename for the target vault and platform; redraft an invalid
+   Definition source with the learner. Preserve a declared pre-existing
+   filename scheme only under the doctrine's compatibility exception.
+6. **Draft Anki only when selected.** Read the doctrine's **Anki** section
+   before drafting a `Basic` or `Cloze` block, including Cloze wikilink safety.
+   For synced notes, preserve useful cloze ordinals. Reducing or renumbering
+   deletions, or changing between `Basic` and `Cloze`, requires the remediation
+   context's delete-sync-recreate flow.
 7. **Preview and write through Obsidian.** Read
    `references/remediation-context.md` before any vault mutation. Load the
    official Obsidian Markdown and file-management skills when available, verify
@@ -89,8 +99,9 @@ authoring on its own.
    verification. After any sync-affecting edit, also verify model, deck, card
    count, and representative field content. Report any incomplete verification.
 
-Update the relevant structure note so the new or improved note is findable.
-For Structure Note entries, use the complete filename stem, including its
+Update the relevant structure note so the new or improved note is findable via
+an incoming parent backlink rather than a forward link inside `Appendix:`. For
+Structure Note entries, use the complete filename stem, including its
 timestamp, as an unaliased wikilink: `[[full note filename]]`. Use
 `[[full note filename|display alias]]` only when the learner explicitly requests
 an alias. Links in ordinary prose may use display aliases for readability.

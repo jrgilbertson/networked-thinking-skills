@@ -8,6 +8,7 @@ from typing import Iterable
 
 from config import resolve_config
 from markdown_parse import (
+    DISPLAY_MATH_FENCE_RE,
     DaeAnalysis,
     HTML_COMMENT_RE,
     WIKILINK_RE,
@@ -19,13 +20,14 @@ from markdown_parse import (
     extract_structural_heading_lines,
     extract_frontmatter,
     extract_wikilinks,
+    pair_display_math_fences,
 )
 from finding_codes import FINDING_MESSAGES, FINDING_RECOMMENDATION_MODES
 from scoring import NO_CHANGE_BUCKET, bucket_for_score, compute_clean, compute_final_score
 
 
 SCHEMA_VERSION = "1.0.0"
-DOCTRINE_VERSION = "1.0.9"
+DOCTRINE_VERSION = "2.0.0"
 RUBRIC_VERSION = "1.0.4"
 PROMPT_VERSION = "1.0.6"
 DETERMINISTIC_FIXTURE_TIMESTAMP = "2000-01-01T00:00:00Z"
@@ -156,13 +158,11 @@ FORMAL_MARKER_RE = re.compile(
     r"(?:\\\(|\\\[|\$|=|∀|∃|\b(?:theorem|lemma|proof|axiom|rule|property|let|given|nonzero|integer|integers|rational|irrational|polynomial|function|subset|set|vector|matrix|equation|fraction|denominator|numerator|slope|triangle|rectangle|exponent|power|base|variable|coefficient|ratio|codomain|domain)\b)",
     re.IGNORECASE,
 )
-# Matches a Reference:/Sources: label line (with or without heading markers).
 _TRAILING_LABEL_RE = re.compile(
-    r"^(?:#{1,6}[ \t]+)?(?:reference|source)s?:?[ \t]*$",
+    r"^(?:#{1,6}[ \t]+(?:appendix:?|sources?:?)|(?:appendix:|sources?:?))[ \t]*$",
     re.IGNORECASE,
 )
-# Matches lines that are permissible inside a trailing reference/sources block:
-# list items (-, *, N.), image embeds, wikilinks, blank lines, indented lines.
+_SINGLE_LINE_DISPLAY_MATH_RE = re.compile(r"^[ \t]*\$\$.+\$\$[ \t]*$")
 _TRAILING_BODY_LINE_RE = re.compile(
     r"^(?:\s*$"                        # blank or whitespace-only
     r"|[ \t]+"                         # indented continuation
@@ -533,40 +533,45 @@ def _is_formal_definition_sentence(sentence: str) -> bool:
 
 
 def strip_trailing_reference_sections(body: str) -> str:
-    """Strip only the contiguous trailing block of Reference:/Sources: sections.
+    """Strip only the contiguous trailing block of Appendix:/Sources: sections.
 
     Scans from the last line upward to find the earliest label line (matching
-    ``_TRAILING_LABEL_RE``) from which every line to EOF is either another label,
-    a permissible list/embed/link body line, or a blank/indented line.  A label
-    followed by free-form prose does NOT start the trailing region.
+    ``_TRAILING_LABEL_RE``) from which every line to EOF is another label, a
+    balanced ``$$ ... $$`` display-math block, a permissible list/embed/link
+    body line, or a blank/indented line.  A label followed by free-form prose
+    or an unclosed ``$$`` delimiter does NOT start the trailing region.
 
     Well-formed trailing sections (the normal case) are stripped entirely; an
-    early Reference: label whose content includes sentence prose is left intact.
+    early Appendix: label whose content includes sentence prose is left intact.
     """
     lines = body.splitlines(keepends=True)
-    n = len(lines)
-    # Walk backwards to find the start of the trailing region.
-    trailing_start: int = n  # exclusive upper bound → nothing stripped by default
-    saw_label: bool = False
-    i = n - 1
+    math_state: tuple[dict[int, int], set[int]] | None = None
+    last_label_start: int | None = None
+    i = len(lines) - 1
     while i >= 0:
         stripped = lines[i].rstrip("\r\n")
         if _TRAILING_LABEL_RE.match(stripped):
-            # This line is a label; extend the trailing region upward.
-            saw_label = True
-            trailing_start = i
+            last_label_start = i
             i -= 1
-        elif _TRAILING_BODY_LINE_RE.match(stripped):
-            # Permissible body line; extend the trailing region upward.
-            trailing_start = i
+        elif DISPLAY_MATH_FENCE_RE.match(stripped):
+            if math_state is None:
+                math_state = pair_display_math_fences(body)
+            close_to_open, fence_lines = math_state
+            if i in close_to_open:
+                i = close_to_open[i] - 1
+            elif i in fence_lines:
+                break
+            elif _TRAILING_BODY_LINE_RE.match(stripped):
+                i -= 1
+            else:
+                break
+        elif _SINGLE_LINE_DISPLAY_MATH_RE.match(stripped) or _TRAILING_BODY_LINE_RE.match(stripped):
             i -= 1
         else:
-            # Non-permissible line — trailing region cannot extend past here.
             break
-    if not saw_label:
-        # No Reference:/Sources: label found in the trailing region — nothing to strip.
+    if last_label_start is None:
         return body
-    return "".join(lines[:trailing_start])
+    return "".join(lines[:last_label_start])
 
 
 def _factual_risk_sentences(body: str) -> list[str]:
@@ -613,7 +618,6 @@ def _dae_section_word_counts(body: str) -> dict[str, int]:
             active_section = heading if heading in sections else None
             continue
         if _TRAILING_LABEL_RE.match(line.rstrip()):
-            # Plain Reference:/Sources: label — stop accumulating into any DAE section.
             active_section = None
             continue
         if active_section:

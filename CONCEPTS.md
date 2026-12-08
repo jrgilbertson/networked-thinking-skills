@@ -22,14 +22,19 @@ An Atomic Note that also includes Obsidian-to-Anki card content while preserving
 The canonical Networked Thinking filename uses a timestamp followed by the reader-visible applicable Definition source without its final period. Plain-prose DAE takes precedence over optional Anki card text. YAML `title` and H1 separately use the same short concept name.
 
 ### Structure Note
-A hub note that organizes Atomic Notes into a findable topic or review area for learner-chosen conceptual navigation, factual recall, trivia review, or a mix.
+A hub note that organizes **Atomic Notes** into a findable topic or review area for learner-chosen conceptual navigation, factual recall, trivia review, or a mix.
 
-Its breadth is intentional; DAE and one-concept rules apply to linked Atomic Notes, not the Structure Note itself.
+Its breadth is intentional; **DAE** and one-concept rules apply to linked **Atomic Notes**, not the Structure Note itself. Parent membership is established by incoming backlinks from the Structure Note to each child **Atomic Note** (unaliased full-stem `[[full note filename]]` by default, or aliased when explicitly requested by the learner), while concept-to-concept links between **Atomic Notes** are woven inline inside **DAE** prose.
+
+### Appendix
+The strictly optional, bulleted Obsidian-only trailing section (`Appendix:`) on an **Atomic Note**, placed after plain-prose **DAE** (or after an Anki `END` block) and before `Sources:`.
+
+It holds non-card extras that are not tested on a flashcard—such as caveats, figures, alternate formula forms, lookup tables, worked-example steps, or at most one to three unmentioned concept links with em-dash link context—and is omitted when no extras or unmentioned links are needed.
 
 ## Audit And Skill Contracts
 
 ### Doctrine
-The project-specific contract for valid Atomic Note shape, authoring rules, Anki handling, reference material, and deterministic audit expectations.
+The project-specific contract for valid Atomic Note shape, authoring rules, Anki handling, optional Appendix material, and deterministic audit expectations.
 
 ### Deterministic Audit
 The historical non-model review path that evaluates Atomic Notes from structural and textual rules. It remains available for historical compatibility; it is not a prerequisite for a new model-led audit.

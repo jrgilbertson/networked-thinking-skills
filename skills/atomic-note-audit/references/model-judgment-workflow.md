@@ -85,7 +85,7 @@ An optional Base remains a derived view and is not a second default report.
 
 ## Versions and historical compatibility
 
-Current contracts are inventory 1.0.0, audit row/manifest 2.0.0, stored model judgment 3.0.0 and prompt 2.0.0.
+Current contracts are inventory 1.0.0, audit row/manifest 2.0.0, stored model judgment 3.0.0 and prompt 2.0.1.
 The existing doctrine and loss table remain unchanged.
 The historical deterministic engine, `--audit-jsonl` compatibility entry points and v1/v2 schemas remain available for old artifacts and callers.
 They are outside the new default workflow and do not justify a new baseline report.

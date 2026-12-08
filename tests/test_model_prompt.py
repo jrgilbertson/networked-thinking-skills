@@ -60,6 +60,13 @@ class ModelPromptTest(unittest.TestCase):
             prompt,
         )
 
+    def test_prompt_excludes_wikilink_targets_for_filename_alignment(self):
+        prompt = " ".join(render_model_judgment_prompt().split())
+        self.assertIn(
+            "wikilink brackets and targets (rendering `[[Target|alias]]` to `alias`)",
+            prompt,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

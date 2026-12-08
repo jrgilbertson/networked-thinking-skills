@@ -6,7 +6,7 @@ Audit and remediation are separate phases. Audit recommendations do not mutate n
 
 Before drafting, improving, fact-checking, or proposing remediation, consider
 relevant knowledge already in the vault. Inspect the note's `Sources:`,
-`Reference:`, legacy `References:`, inline citations, and source metadata. Follow
+`Appendix:`, inline citations, and source metadata. Follow
 relevant links to books, articles, literature notes, highlights, and learner
 synthesis; search for related source notes when useful context is not linked.
 Read enough surrounding material to understand the claim in context. Keep this
@@ -121,7 +121,8 @@ rendered cloze-bearing Definition sentence for `Cloze`.
 
 Compare the timestamp-stripped filename with that reader-visible source without
 its final period. Exclude only the timestamp, `.md` extension, Markdown
-wrappers, Anki cloze syntax, and final period. All other visible words,
+wrappers, wikilink brackets and targets (rendering `[[Target|alias]]` to
+`alias`), Anki cloze syntax, and final period. All other visible words,
 capitalization, punctuation, and word order must match. Separately compare the
 YAML `title` with the H1 short concept name, then compare their shared short
 concept with the Definition's concept.
@@ -185,11 +186,17 @@ or other contexts where shorter link text improves readability.
 Before writing and again on readback, check the final concept as a whole:
 Definition, Anki question or cloze when present, aliases, Analogy, and Example
 must describe the same idea. An alias must be an equivalent name, not merely a
-neighboring concept. Verify useful parent and related links after a refocus;
-remove or replace misleading relationships instead of preserving every old
-edge. Repair an existing parent entry in place rather than adding a duplicate.
-Use the existing source, link, and Anki checks for the chosen operation, and
-report what was actually verified without implying a fresh whole-vault audit.
+neighboring concept. Weave mentioned atomic concept links inline in DAE prose
+instead of keeping redundant link dumps, keep `Appendix:` strictly optional
+(at most one to three unmentioned links with em-dash link context, and no
+redundant forward parent link when the Structure Note holds the incoming
+backlink), and indent nested sub-bullets and nested numbered list items with
+four spaces, never tabs.
+Verify useful parent and related links after a refocus; remove or replace
+misleading relationships instead of preserving every old edge. Repair an
+existing parent entry in place rather than adding a duplicate. Use the existing
+source, link, and Anki checks for the chosen operation, and report what was
+actually verified without implying a fresh whole-vault audit.
 
 ## Split Multi-Note Files
 

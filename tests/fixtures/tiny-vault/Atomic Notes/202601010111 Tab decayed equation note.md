@@ -17,10 +17,6 @@ the thing that gave the number meaning does not.
 For example, a note meant to carry $3 \times 4 = 12$ instead holds
 $3 	imes 4 = 12$, and the card built from it renders 3imes4.
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture handbook, 2026.

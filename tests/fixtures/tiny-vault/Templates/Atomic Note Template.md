@@ -13,9 +13,11 @@ Compare the idea to a familiar situation.
 
 Show the idea in a concrete case.
 
-Reference:
+Appendix:
 
-- [[Related note]]
+- Optional Obsidian-only extras:
+    - Indent nested sub-bullets with four spaces, never tabs.
+- [[Unmentioned contrast note|Contrast note]] — why to open this note.
 
 Sources:
 

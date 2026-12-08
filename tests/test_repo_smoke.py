@@ -72,6 +72,14 @@ class RepoSmokeTest(unittest.TestCase):
             with self.subTest(contract=key, target="runtime"):
                 self.assertEqual(tool_versions[key], runtime_version)
 
+        workflow_doc = (ROOT / "shared/references/model-judgment-workflow.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            f"prompt {model_contract.MODEL_PROMPT_VERSION}",
+            workflow_doc,
+        )
+
         for key, schema_paths in expected_schema_consts.items():
             for rel_path in schema_paths:
                 with self.subTest(contract=key, schema=rel_path):

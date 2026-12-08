@@ -18,10 +18,6 @@ Basic
 What is wrong with this card?
 Back: It starts but never ends.
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture handbook, 2026.

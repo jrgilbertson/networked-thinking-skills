@@ -382,14 +382,52 @@ A plain prose note explains one durable idea in visible paragraphs so determinis
 
 A plain prose note is like a labeled jar in a pantry: one container holds one kind of ingredient.
 
-Reference:
+Appendix:
 
-For example, this trailing reference prose should not count as the DAE example paragraph.
+For example, this trailing appendix prose should not count as the DAE example paragraph.
 """
         analysis = analyze_dae(markdown)
 
         self.assertFalse(analysis.present)
         self.assertFalse(analysis.has_example)
+
+    def test_analyze_dae_plain_prose_does_not_treat_legacy_reference_as_trailing_clamp(self):
+        markdown = """# Plain Prose Note
+
+A plain prose note explains one durable idea in visible paragraphs so deterministic review can inspect the concept.
+
+A plain prose note is like a labeled jar in a pantry: one container holds one kind of ingredient.
+
+Reference:
+
+For example, this paragraph after a legacy Reference label is no longer clamped out of DAE prose.
+"""
+        analysis = analyze_dae(markdown)
+
+        self.assertTrue(analysis.present)
+        self.assertTrue(analysis.has_example)
+
+    def test_analyze_dae_plain_prose_inline_wikilinks_count_only_rendered_alias_words(self):
+        markdown = """# Signal decay
+
+Signal decay reduces [[202601020800 Message clarity measures how reliably a receiver recovers the original payload|message clarity]] as distance or elapsed time grows.
+
+[[202601020900 Signal decay|Signal decay]] is like a spoken shout fading across a wide field, where each extra meter leaves fewer crisp syllables.
+
+For example, a battery sensor loses frame integrity beyond 40 meters unless a [[202601020830 Relay repeater regenerates a weakened signal before forwarding it|relay repeater]] boosts the packet.
+"""
+        analysis = analyze_dae(markdown)
+
+        self.assertTrue(analysis.present)
+        self.assertEqual(analysis.shape, "plain-prose")
+        self.assertEqual(analysis.definition_word_count, 11)
+        self.assertFalse(dae_section_starts_lowercase(markdown))
+
+        lowercase_alias_markdown = markdown.replace(
+            "[[202601020900 Signal decay|Signal decay]]",
+            "[[202601020900 Signal decay|signal decay]]",
+        )
+        self.assertTrue(dae_section_starts_lowercase(lowercase_alias_markdown))
 
     def test_analyze_dae_plain_prose_ignores_start_inside_code_block(self):
         markdown = """# Plain Prose Note
@@ -431,7 +469,7 @@ END
         self.assertEqual(analysis.shape, "plain-prose")
         self.assertEqual(analysis.definition_word_count, 18)
 
-    def test_analyze_dae_accepts_reference_and_sources_sections(self):
+    def test_analyze_dae_accepts_appendix_and_sources_sections(self):
         content = (
             "# Concept\n\n"
             "TARGET DECK: General\n\nSTART\n\nBasic\n\n"
@@ -440,7 +478,7 @@ END
             "It is like one labeled jar in a pantry.\n\n"
             "For example, a note names the idea and shows a concrete case.\n\n"
             "END\n\n"
-            "Reference:\n- Related: [[Atomic Note Quality]].\n\n"
+            "Appendix:\n- [[Atomic Note Quality|Atomic note quality]] — contrast with overall vault quality.\n\n"
             "Sources:\n1. Synthetic source.\n"
         )
         analysis = analyze_dae(content)
@@ -1104,8 +1142,8 @@ Example.
 
 
 class DaeHeadingSectionsTest(unittest.TestCase):
-    def test_trailing_reference_and_sources_labels_excluded_from_example_section(self):
-        # Bug 1: Reference:/Sources: plain labels (not ## headings) must NOT be
+    def test_trailing_appendix_and_sources_labels_excluded_from_example_section(self):
+        # Plain Appendix:/Sources: labels (not ## headings) must NOT be
         # included in the example section word count; they are trailing markers.
         md = (
             "---\ntags:\n  - atomic-note\n---\n\n"
@@ -1116,13 +1154,73 @@ class DaeHeadingSectionsTest(unittest.TestCase):
             "It is like a labeled jar.\n\n"
             "## Example\n\n"
             "For example, a concept applies here.\n\n"
-            "Reference:\n"
-            "- [[Related]]\n\n"
+            "Appendix:\n"
+            "- [[Contrast|Contrast]] — compare when bounds change.\n\n"
             "Sources:\n"
             "1. A source.\n"
         )
         sections = _dae_heading_sections(md)
         self.assertEqual(sections.get("example"), "For example, a concept applies here.")
+
+    def test_legacy_reference_label_is_not_excluded_from_example_section(self):
+        md = (
+            "---\ntags:\n  - atomic-note\n---\n\n"
+            "# My Note\n\n"
+            "## Definition\n\n"
+            "A concept is one clear idea.\n\n"
+            "## Analogy\n\n"
+            "It is like a labeled jar.\n\n"
+            "## Example\n\n"
+            "For example, a concept applies here.\n\n"
+            "Reference:\n"
+            "- [[Legacy]]\n"
+        )
+        sections = _dae_heading_sections(md)
+        self.assertIn("Reference:", sections.get("example", ""))
+
+    def test_bare_appendix_word_does_not_terminate_plain_prose_dae(self):
+        md = (
+            "---\ntitle: Appendix\n---\n\n"
+            "# Appendix\n\n"
+            "Appendix\n"
+            "holds supporting details that sit outside the main recall prompt.\n\n"
+            "It is like a side drawer that stores extra tools beside the workbench.\n\n"
+            "For example, a formula derivation can live after the main summary.\n"
+        )
+        analysis = analyze_dae(md)
+        self.assertTrue(analysis.present)
+        self.assertEqual(analysis.shape, "plain-prose")
+
+    def test_appendix_label_inside_html_comment_does_not_truncate_headed_section(self):
+        md = (
+            "---\ntags:\n  - atomic-note\n---\n\n"
+            "# My Note\n\n"
+            "## Definition\n\n"
+            "A concept is one clear idea.\n\n"
+            "## Analogy\n\n"
+            "<!--\nAppendix:\n-->\n"
+            "it is like a labeled jar.\n\n"
+            "## Example\n\n"
+            "For example, a concept applies here.\n"
+        )
+        sections = _dae_heading_sections(md)
+        self.assertIn("it is like a labeled jar.", sections.get("analogy", ""))
+        self.assertTrue(dae_section_starts_lowercase(md))
+
+    def test_appendix_label_inside_fenced_code_does_not_truncate_headed_section(self):
+        md = (
+            "---\ntags:\n  - atomic-note\n---\n\n"
+            "# My Note\n\n"
+            "## Definition\n\n"
+            "A concept is one clear idea.\n\n"
+            "## Analogy\n\n"
+            "```markdown\nAppendix:\n```\n\n"
+            "It is like a labeled jar.\n\n"
+            "## Example\n\n"
+            "For example, a concept applies here.\n"
+        )
+        sections = _dae_heading_sections(md)
+        self.assertIn("It is like a labeled jar.", sections.get("analogy", ""))
 
 
 TAB = "\t"

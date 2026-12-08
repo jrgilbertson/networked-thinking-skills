@@ -21,10 +21,6 @@ What should an optional Anki card test?
 Back: The central claim of the note.
 END
 
-Reference:
-
-- [[Atomic Note Quality]]
-
 Sources:
 
 1. Synthetic fixture handbook, 2026.
