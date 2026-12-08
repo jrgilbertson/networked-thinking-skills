@@ -19,12 +19,11 @@ CLOZE_RE = re.compile(r"\{\{c\d+::(.*?)(?:::.*?)?\}\}")
 TIMESTAMP_PREFIX_RE = re.compile(r"^\d{12}\s+")
 BACK_LINE_RE = re.compile(r"^[ \t]*Back:[ \t]*(.*)$", re.IGNORECASE)
 EXTRA_LINE_RE = re.compile(r"^[ \t]*Extra:[ \t]*(.*)$", re.IGNORECASE)
-# Matches a plain trailing Appendix:/Sources: label line.
-# Used to clamp DAE boundaries so label content is not counted as DAE text.
 TRAILING_LABEL_LINE_RE = re.compile(
     r"^(?:appendix|sources?):?[ \t]*$",
     re.IGNORECASE,
 )
+DISPLAY_MATH_FENCE_RE = re.compile(r"^[ \t]*\$\$[ \t]*$")
 TARGET_DECK_LINE_RE = re.compile(r"^[ \t]*TARGET DECK:[^\r\n]*$", re.IGNORECASE)
 LEADING_INLINE_MATH_RE = re.compile(r"^\$[^$\r\n]+\$")
 INLINE_MATH_SPAN_RE = re.compile(r"\$[^$\r\n]+\$")
@@ -373,6 +372,25 @@ def _mask_html_comments_outside_inline_code(markdown: str) -> str:
     return "".join(chunks)
 
 
+def pair_display_math_fences(body: str) -> tuple[dict[int, int], set[int]]:
+    """Return (close_to_open, fence_lines) for non-masked $$ fences in body."""
+    masked = _mask_html_comments(
+        _mask_indented_code_blocks(_mask_fenced_code_blocks(body))
+    )
+    close_to_open: dict[int, int] = {}
+    fence_lines: set[int] = set()
+    open_line: int | None = None
+    for idx, line in enumerate(masked.splitlines()):
+        if DISPLAY_MATH_FENCE_RE.match(line):
+            fence_lines.add(idx)
+            if open_line is None:
+                open_line = idx
+            else:
+                close_to_open[idx] = open_line
+                open_line = None
+    return close_to_open, fence_lines
+
+
 def _normalize_heading_text(heading: str) -> str:
     return re.sub(r"\s+#+\s*$", "", heading.strip()).strip()
 
@@ -580,8 +598,6 @@ def _dae_heading_sections(markdown: str) -> dict[str, str]:
         (line_number, level, heading.casefold())
         for line_number, level, heading in extract_structural_heading_lines(markdown)
     ]
-    # Pre-compute the first trailing-label line index so each section can be
-    # clamped to exclude plain trailing Appendix:/Sources: label content.
     first_trailing_label: int = len(body_lines)
     for i, line in enumerate(body_lines):
         if TRAILING_LABEL_LINE_RE.match(line):

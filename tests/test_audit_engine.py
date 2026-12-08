@@ -1834,6 +1834,42 @@ Use situation, task, action, and result.
         self.assertIn("E = mc^2", stripped)
         self.assertNotIn("Synthetic Physics Primer", stripped)
 
+    def test_strip_trailing_ignores_display_math_delimiters_in_fenced_code_and_html_comments(self):
+        body = (
+            "A concept is defined cleanly.\n\n"
+            "```markdown\n"
+            "$$\n"
+            "```\n\n"
+            "Appendix:\n"
+            "- Caveat: The Earth formed about 4.5 billion years ago.\n"
+            "    ```markdown\n"
+            "    $$\n"
+            "    ```\n"
+            "    <!--\n"
+            "    $$\n"
+            "    -->\n"
+            "$$\n"
+            "t_{1/2} = \\frac{\\ln 2}{\\lambda}\n"
+            "$$\n"
+            "- Extra caveat: NASA launched Voyager in 1977.\n"
+        )
+        stripped = strip_trailing_reference_sections(body)
+        self.assertIn("```markdown\n$$\n```", stripped)
+        self.assertNotIn("Appendix:", stripped)
+        joined = " ".join(_factual_risk_sentences(body))
+        self.assertNotIn("4.5 billion", joined)
+        self.assertNotIn("Voyager", joined)
+
+    def test_strip_trailing_preserves_indented_unclosed_display_math_with_indented_body(self):
+        body = (
+            "A concept is defined cleanly.\n\n"
+            "Appendix:\n"
+            "- Caveat:\n"
+            "    $$\n"
+            "    y = 2\n"
+        )
+        self.assertEqual(strip_trailing_reference_sections(body), body)
+
     def test_early_appendix_label_does_not_strip_later_prose(self):
         # An early Appendix: label followed by later sentence prose must
         # NOT cause the later prose to be stripped from factual-risk analysis.
