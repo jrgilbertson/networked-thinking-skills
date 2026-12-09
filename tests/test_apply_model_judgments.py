@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from shared.scripts.apply_model_judgments import _parse_args, _read_jsonl, compose_inventory, main
+from shared.scripts.apply_model_judgments import _read_jsonl, compose_inventory, main
 from shared.scripts.audit_inventory import inventory_vault
 from shared.scripts.model_contract import inventory_cache_key
 from shared.scripts.schema_validation import (
@@ -67,7 +67,7 @@ class ApplyModelJudgmentsTest(unittest.TestCase):
     def test_cli_rejects_retired_audit_jsonl_flag(self):
         stderr = io.StringIO()
         with redirect_stderr(stderr), self.assertRaises(SystemExit) as ctx:
-            _parse_args(
+            main(
                 [
                     "--inventory-jsonl",
                     "/tmp/inventory.jsonl",
@@ -275,6 +275,64 @@ class ApplyModelJudgmentsTest(unittest.TestCase):
                 validate_audit_row(row, default_scan=True)
             validate_run_manifest(composed_manifest)
             validate_audit_run_pair(composed_rows, composed_manifest)
+
+    def test_decayed_latex_and_sentence_case_checks_survive_empty_model_findings(self):
+        inventory = inventory_vault(FIXTURE_VAULT, run_id="compose-integrity")
+        judgments = [judgment_for(item) for item in inventory]
+        rows, _ = compose_inventory(inventory, judgments, vault_root=FIXTURE_VAULT)
+        by_path = {row["note_path"]: row for row in rows}
+
+        for note_path, expected_command in (
+            ("Atomic Notes/202601010111 Tab decayed equation note.md", r"\times"),
+            ("Atomic Notes/202601010112 Newline decayed equation note.md", r"\neq"),
+        ):
+            row = by_path[note_path]
+            self.assertEqual(row["review_status"], "reviewed")
+            self.assertEqual(row["findings"], [])
+            self.assertEqual(row["priority"], "P1")
+            failed = [
+                check
+                for check in row["integrity_checks"]
+                if check["code"] == "literal_corruption" and check["status"] == "failed"
+            ]
+            self.assertEqual(len(failed), 1)
+            self.assertIn(expected_command, failed[0]["message"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "vault"
+            (vault / "Atomic Notes").mkdir(parents=True)
+            note_file = vault / "Atomic Notes" / "Lowercase start.md"
+            note_file.write_text(
+                "---\n"
+                "id: 202601010999\n"
+                "title: Lowercase start\n"
+                "---\n"
+                "# Lowercase start\n\n"
+                "a lowercase sentence start violates DAE casing.\n\n"
+                "Think of forgetting the first capital letter on a street sign.\n\n"
+                "For example, write a capitalized sentence instead.\n",
+                encoding="utf-8",
+            )
+            temp_inventory = inventory_vault(
+                vault,
+                run_id="compose-casing",
+                parent_targets={"Lowercase start"},
+            )
+            temp_rows, _ = compose_inventory(
+                temp_inventory,
+                [judgment_for(temp_inventory[0])],
+                vault_root=vault,
+            )
+            row = temp_rows[0]
+            self.assertEqual(row["review_status"], "reviewed")
+            self.assertEqual(row["findings"], [])
+            self.assertEqual(row["priority"], "P3")
+            failed = [
+                check
+                for check in row["integrity_checks"]
+                if check["code"] == "dae_sentence_case" and check["status"] == "failed"
+            ]
+            self.assertEqual(len(failed), 1)
 
 
 if __name__ == "__main__":
