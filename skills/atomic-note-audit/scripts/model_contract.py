@@ -12,7 +12,10 @@ from finding_codes import (
     DAE_COMPONENT_LOSS_CAP,
     FINDING_CODE_SPECS,
 )
-from model_prompt import render_model_judgment_prompt
+from model_prompt import (
+    render_batch_mode_override,
+    render_model_judgment_prompt,
+)
 from schema_validation import (
     AUDIT_SCHEMA_VERSION,
     DIMENSION_KEYS,
@@ -76,6 +79,7 @@ def compute_contract_digest(references_dir: Path | None = None) -> str:
     }
     payload = {
         "audit_rubric_md": rubric_text,
+        "batch_mode_override": render_batch_mode_override().replace("\r\n", "\n"),
         "dae_component_codes": sorted(DAE_COMPONENT_CODES),
         "dae_component_loss_cap": DAE_COMPONENT_LOSS_CAP,
         "doctrine_md": doctrine_text,

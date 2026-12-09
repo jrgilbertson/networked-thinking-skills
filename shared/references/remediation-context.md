@@ -78,17 +78,20 @@ commands decayed; it does not prove the note carries no decayed LaTeX at
 all.
 
 After a bulk write, and before running Obsidian-to-Anki, capture an audit
-inventory to check the vault for this defect:
+inventory in a private per-run temporary directory to check the vault for this
+defect:
 
 ```bash
-python3 -m shared.scripts.audit_inventory --vault /path/to/vault --run-id post-write-YYYYMMDDHHMM --evidence-dir /tmp/networked-thinking-audit
+EVIDENCE="$(mktemp -d)"
+python3 -m shared.scripts.audit_inventory --vault /path/to/vault --run-id post-write-YYYYMMDDHHMM --evidence-dir "$EVIDENCE"
 ```
 
-Inspect `/tmp/networked-thinking-audit/inventory.jsonl` for failed
-`literal_corruption` integrity checks; each failure names the reconstructed
-commands that decayed. This command ships with `atomic-note-audit`; install
-both skills to use it. Obsidian-to-Anki syncs only notes that carry a card
-block, so this atomic-note scan already covers everything that can reach a card.
+Inspect `"$EVIDENCE/inventory.jsonl"` for failed `literal_corruption` integrity
+checks; each failure names the reconstructed commands that decayed. Remove the
+temporary directory (`rm -rf "$EVIDENCE"`) after inspection. This command ships
+with `atomic-note-audit`; install both skills to use it. Obsidian-to-Anki syncs
+only notes that carry a card block, so this atomic-note scan already covers
+everything that can reach a card.
 
 ## Approve LaTeX Repairs Before Execute
 

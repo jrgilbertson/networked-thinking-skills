@@ -138,6 +138,18 @@ class ModelContractTest(unittest.TestCase):
                 base_key,
             )
 
+        with patch.object(
+            model_contract,
+            "render_batch_mode_override",
+            return_value="## Batch Mode Override\n\nModified batch rule.",
+        ):
+            changed_digest = compute_contract_digest()
+            self.assertNotEqual(changed_digest, base_digest)
+            self.assertNotEqual(
+                build_cache_key(**{**BASE_CACHE_KEY_ARGS, "contract_digest": changed_digest}),
+                base_key,
+            )
+
     def test_compute_contract_digest_missing_references_dir_fails_lazily(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(FileNotFoundError):
@@ -242,7 +254,12 @@ class ModelContractTest(unittest.TestCase):
         self.assertNotIn("prompt_version", schema["properties"])
         self.assertEqual(
             schema["properties"]["contract_digest"],
-            {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            {
+                "type": "string",
+                "minLength": 64,
+                "maxLength": 64,
+                "pattern": "^[a-f0-9]{64}$",
+            },
         )
         self.assertEqual(set(schema["properties"]["factual_risk_reason"]["type"]), {"string", "null"})
 

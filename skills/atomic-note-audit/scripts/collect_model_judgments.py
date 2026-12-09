@@ -19,7 +19,10 @@ from model_contract import (
     inventory_cache_key,
     validate_model_judgment,
 )
-from model_prompt import render_model_judgment_prompt
+from model_prompt import (
+    render_batch_mode_override,
+    render_model_judgment_prompt,
+)
 from obsidian_adapter import ObsidianTransportError
 from schema_validation import (
     AUDIT_SCHEMA_VERSION,
@@ -451,14 +454,7 @@ def render_batch_prompt(vault_root: Path, rows: list[dict[str, Any]]) -> str:
     lines = [
         base_prompt,
         "",
-        "## Batch Mode Override",
-        "",
-        "Audit every note below using the same scoring contract.",
-        "Return strict JSONL only: one complete model judgment object per line.",
-        "Do not return a JSON array, Markdown fence, bullet list, explanation, score, or remediation bucket.",
-        "Return exactly one line for each note_path, in the same order as shown.",
-        "Use an empty findings array when no allowed finding code applies.",
-        "If evidence would exceed 40 words, shorten it or omit finding-level evidence.",
+        render_batch_mode_override(),
         "",
         "## Notes To Judge",
         "",

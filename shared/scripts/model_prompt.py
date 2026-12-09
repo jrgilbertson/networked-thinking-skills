@@ -127,6 +127,21 @@ def render_model_judgment_prompt() -> str:
     return "\n".join(lines)
 
 
+def render_batch_mode_override() -> str:
+    return "\n".join(
+        [
+            "## Batch Mode Override",
+            "",
+            "Audit every note below using the same scoring contract.",
+            "Return strict JSONL only: one complete model judgment object per line.",
+            "Do not return a JSON array, Markdown fence, bullet list, explanation, score, or remediation bucket.",
+            "Return exactly one line for each note_path, in the same order as shown.",
+            "Use an empty findings array when no allowed finding code applies.",
+            "If evidence would exceed 40 words, shorten it or omit finding-level evidence.",
+        ]
+    )
+
+
 def main() -> int:
     print(render_model_judgment_prompt(), end="")
     return 0

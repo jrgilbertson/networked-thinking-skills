@@ -42,6 +42,8 @@
     },
     "content_hash": {
       "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
       "pattern": "^[a-f0-9]{64}$"
     },
     "modified_time": {
@@ -50,6 +52,8 @@
     },
     "contract_digest": {
       "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
       "pattern": "^[a-f0-9]{64}$"
     },
     "audit_mode": {
