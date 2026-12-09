@@ -29,7 +29,7 @@ Its breadth is intentional; **DAE** and one-concept rules apply to linked **Atom
 ### Appendix
 The strictly optional, bulleted Obsidian-only trailing section (`Appendix:`) on an **Atomic Note**, placed after plain-prose **DAE** (or after an Anki `END` block) and before `Sources:`.
 
-It holds non-card extras that are not tested on a flashcard—such as caveats, figures, alternate formula forms, lookup tables, worked-example steps, or at most one to three unmentioned concept links with em-dash link context—and is omitted when no extras or unmentioned links are needed.
+It holds non-card extras that are not tested on a flashcard—such as caveats, secondary figures, alternate formula forms, lookup tables, worked-example steps, multi-step procedures, common mistakes, or at most one to three unmentioned concept links with em-dash link context—rather than a note's primary teaching graphic, and is omitted when no extras or unmentioned links are needed.
 
 ## Audit And Skill Contracts
 

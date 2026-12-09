@@ -1,0 +1,43 @@
+{
+  "scope": "Synthetic atomic-note examples covering dual symbols + plain-English Definitions for foundational or difficult formula-bearing concepts, trivial-constant exemptions, and Appendix: overflow boundaries.",
+  "valid_product_rule_basic": {
+    "path": "Atomic Notes/202601030900 The derivative product rule differentiates the product of two functions.md",
+    "definition_first_sentence": "The derivative product rule differentiates the product of two functions.",
+    "definition_paragraph": "The derivative product rule differentiates the product of two functions. It is $(fg)' = fg' + gf'$, where $f$ and $g$ are differentiable functions: in plain English, first times the derivative of the second plus second times the derivative of the first.",
+    "requires_plain_english_restatement": true,
+    "content": "---\ntitle: Product rule\naliases:\n  - Derivative product rule\n---\n\n# Product rule\n\nTARGET DECK: Calculus\n\nSTART\nBasic\nFront:\nHow do you differentiate the product of two differentiable functions?\nBack:\nThe derivative product rule differentiates the product of two functions. It is $(fg)' = fg' + gf'$, where $f$ and $g$ are differentiable functions: in plain English, first times the derivative of the second plus second times the derivative of the first.\n\nThe derivative product rule is like measuring how a rectangle's area grows when both its width and height stretch at once, adding the strip from the growing width to the strip from the growing height.\n\nFor example, differentiating $x^2 \\sin x$ with $f = x^2$ and $g = \\sin x$ yields $x^2 \\cos x + 2x \\sin x$.\n<!--ID: 1700000001001-->\nEND\n\nAppendix:\n- Four-step procedure:\n    1. Identify the two factors $f$ and $g$.\n    2. Compute each separate derivative $f'$ and $g'$.\n    3. Substitute into $fg' + gf'$.\n    4. Factor or simplify common terms.\n- Common mistakes:\n    - Multiplying derivatives directly as $(fg)' = f'g'$.\n    - Dropping the second term after differentiating only one factor.\n- Expanded worked algebra for $h(x) = (x^3 + 1)(2x - 5)$:\n    - $f = x^3 + 1$, $f' = 3x^2$, $g = 2x - 5$, $g' = 2$.\n    - $h'(x) = (x^3 + 1)(2) + (2x - 5)(3x^2) = 8x^3 - 15x^2 + 2$.\n\nSources:\n1. Synthetic Single-Variable Calculus Primer, Section 3.2.\n"
+  },
+  "valid_product_rule_plain_prose": {
+    "path": "Atomic Notes/202601030910 The derivative product rule differentiates the product of two functions.md",
+    "definition_first_sentence": "The derivative product rule differentiates the product of two functions.",
+    "definition_paragraph": "The derivative product rule differentiates the product of two functions. It is $(fg)' = fg' + gf'$, where $f$ and $g$ are differentiable functions: in plain English, first times the derivative of the second plus second times the derivative of the first.",
+    "requires_plain_english_restatement": true,
+    "content": "---\ntitle: Product rule\naliases:\n  - Derivative product rule\n---\n\n# Product rule\n\nThe derivative product rule differentiates the product of two functions. It is $(fg)' = fg' + gf'$, where $f$ and $g$ are differentiable functions: in plain English, first times the derivative of the second plus second times the derivative of the first.\n\nThe derivative product rule is like measuring how a rectangle's area grows when both its width and height stretch at once, adding the strip from the growing width to the strip from the growing height.\n\nFor example, differentiating $x^2 \\sin x$ with $f = x^2$ and $g = \\sin x$ yields $x^2 \\cos x + 2x \\sin x$.\n\nAppendix:\n- Four-step procedure:\n    1. Identify the two factors $f$ and $g$.\n    2. Compute each separate derivative $f'$ and $g'$.\n    3. Substitute into $fg' + gf'$.\n    4. Factor or simplify common terms.\n- Common mistakes:\n    - Multiplying derivatives directly as $(fg)' = f'g'$.\n    - Dropping the second term after differentiating only one factor.\n- Expanded worked algebra for $h(x) = (x^3 + 1)(2x - 5)$:\n    - $h'(x) = (x^3 + 1)(2) + (2x - 5)(3x^2) = 8x^3 - 15x^2 + 2$.\n\nSources:\n1. Synthetic Single-Variable Calculus Primer, Section 3.2.\n"
+  },
+  "valid_trivial_constant_exempt": {
+    "path": "Atomic Notes/202601030920 Avogadro constant defines the exact number of entities in one mole.md",
+    "definition_first_sentence": "Avogadro constant defines the exact number of entities in one mole.",
+    "definition_paragraph": "Avogadro constant defines the exact number of entities in one mole. Its exact value is $N_A = 6.02214076 \\times 10^{23}$ entities per mole, where $N_A$ counts elementary particles.",
+    "requires_plain_english_restatement": false,
+    "content": "---\ntitle: Avogadro constant\naliases:\n  - Avogadro number\n---\n\n# Avogadro constant\n\nAvogadro constant defines the exact number of entities in one mole. Its exact value is $N_A = 6.02214076 \\times 10^{23}$ entities per mole, where $N_A$ counts elementary particles.\n\nAvogadro constant is like calling twelve eggs a dozen, scaling up to a fixed batch size large enough to weigh atoms on a laboratory balance.\n\nFor example, 2 moles of carbon-12 contain $2 N_A$ carbon atoms.\n\nSources:\n1. Synthetic Physical Constants Reference, Section 1.1.\n"
+  },
+  "invalid_examples": [
+    {
+      "id": "symbols_only_definition",
+      "reason": "Leaves a foundational calculus Definition as bare symbols without a prose-first sentence or plain-English restatement.",
+      "definition_paragraph": "$(fg)' = fg' + gf'$",
+      "content": "---\ntitle: Product rule\naliases:\n  - Derivative product rule\n---\n\n# Product rule\n\n$(fg)' = fg' + gf'$\n\nThe derivative product rule is like adding two strips of growth on an expanding rectangle.\n\nFor example, differentiating $x^2 \\sin x$ gives $x^2 \\cos x + 2x \\sin x$.\n"
+    },
+    {
+      "id": "vague_prose_no_formula",
+      "reason": "Describes a formula-bearing calculus rule in vague prose without including the symbolic LaTeX equation.",
+      "definition_paragraph": "The derivative product rule combines the derivatives of two multiplied functions to find how their product changes.",
+      "content": "---\ntitle: Product rule\naliases:\n  - Derivative product rule\n---\n\n# Product rule\n\nThe derivative product rule combines the derivatives of two multiplied functions to find how their product changes.\n\nThe derivative product rule is like adding two strips of growth on an expanding rectangle.\n\nFor example, differentiating $x^2 \\sin x$ gives $x^2 \\cos x + 2x \\sin x$.\n"
+    },
+    {
+      "id": "procedure_dumped_on_card_back",
+      "reason": "Dumps a multi-step procedure and common-mistakes checklist onto Anki Back: instead of keeping them in Appendix:.",
+      "content": "---\ntitle: Product rule\naliases:\n  - Derivative product rule\n---\n\n# Product rule\n\nTARGET DECK: Calculus\n\nSTART\nBasic\nFront:\nHow do you differentiate the product of two differentiable functions?\nBack:\nThe derivative product rule differentiates the product of two functions. It is $(fg)' = fg' + gf'$, where $f$ and $g$ are differentiable functions: in plain English, first times the derivative of the second plus second times the derivative of the first.\n\nThe derivative product rule is like adding two strips of growth on an expanding rectangle.\n\nFor example, differentiating $x^2 \\sin x$ gives $x^2 \\cos x + 2x \\sin x$.\n\nFour-step procedure:\n1. Identify the two factors $f$ and $g$.\n2. Compute $f'$ and $g'$.\n3. Substitute into $fg' + gf'$.\n4. Simplify.\n\nCommon mistakes:\n- Multiplying derivatives directly as $(fg)' = f'g'$.\n<!--ID: 1700000001099-->\nEND\n"
+    }
+  ]
+}

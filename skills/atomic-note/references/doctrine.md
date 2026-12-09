@@ -16,11 +16,13 @@ An atomic note captures one durable concept in DAE format: Definition, Analogy, 
   example date from prior work.
 - Optional `Appendix:` section (singular label, strictly optional, bulleted)
   after plain-prose DAE, or after the Anki `END` block when Anki is present,
-  and before `Sources:`, for Obsidian-only extras (caveats, figures, alternate
-  formula forms, long displays, lookup tables, commands, worked-example steps,
-  and at most one to three unmentioned links with em-dash link context) that
-  are not tested on the card. Omit `Appendix:` when no non-card extras or
-  unmentioned links are needed.
+  and before `Sources:`, for Obsidian-only extras (caveats, secondary figures,
+  alternate formula forms, long displays, lookup tables, commands,
+  worked-example steps, multi-step procedures, common mistakes, and at most one
+  to three unmentioned links with em-dash link context) that are not tested on
+  the card. `Appendix:` is not the default home for a note's primary teaching
+  graphic. Omit `Appendix:` when no non-card extras or unmentioned links are
+  needed.
 
 ## Learner Purpose and Structure Notes
 
@@ -81,7 +83,26 @@ and a first word with no letter to capitalize, such as a numeral or a URL
   for a fixed number of independent trials. It is $\sqrt{np(1-p)}$, where $n$
   is the number of trials and $p$ is the probability of success. Prefer a
   Cloze on the same note when symbol recall is the goal (Anki-YAGNI); do not
-  auto-create a second Anki note for every formula.
+  auto-create a second Anki note for every formula. For foundational or
+  difficult formula-bearing concepts (such as calculus rules and algebra
+  identities), include both the symbolic LaTeX formula with variable labels and
+  the same rule restated in plain English inside that same Definition paragraph
+  (or Anki `Back:` Definition), still staying within 10-50 rendered words. Plain
+  English restates the rule to aid recall and never replaces the symbolic LaTeX
+  equation. This dual-form pattern targets concepts that are foundational or
+  hard for the learner; do not force plain-English restatements onto trivial
+  constants, simple numbers, or purely notational definitions. Keep optional
+  multi-step procedures, common mistakes, and fully expanded worked algebra in
+  `Appendix:` (or `Extra:` only when appropriate for a `Cloze` card) so the
+  Definition and card `Back:` stay scannable and one-concept. Good (prose-first
+  sentence 1 for filename, symbols + labels + plain English in one Definition
+  paragraph, procedure and common mistakes in `Appendix:`): "The derivative
+  product rule differentiates the product of two functions. It is $(fg)' = fg' +
+  gf'$, where $f$ and $g$ are differentiable functions: in plain English, first
+  times the derivative of the second plus second times the derivative of the
+  first." Bad: symbols-only ("$(fg)' = fg' + gf'$"), vague prose with no formula
+  ("The derivative product rule combines derivatives of multiplied terms"), or
+  dumping a multi-step procedure and common-mistake checklist onto `Back:`.
 - Equations: write mathematics as LaTeX inside Markdown math delimiters. If a
   write or a sync corrupts an equation, restore the LaTeX command it decayed
   from. Replacing the equation with a plain-text description is not an
@@ -95,6 +116,15 @@ and a first word with no letter to capitalize, such as a numeral or a URL
   tools, real numbers, real domains, or real situations. After the Definition
   has labeled the formula's variables, reuse those symbols in the Example
   without restating the full where-clause.
+- Primary teaching graphic: optional. Atomic notes do not require a graphic, and
+  decorative or unrelated vault images stay out of DAE. When a note includes a
+  primary teaching graphic (`![[...]]`) that illustrates the concept, place that
+  single primary figure on its own line immediately after the Example
+  paragraph—never before Definition, and never before Analogy on non-Anki notes,
+  Anki `Basic` cards, or inside Anki `Cloze` `Extra:`. On non-Anki plain-prose
+  notes, place the primary figure after the Example paragraph and before
+  `Appendix:` or `Sources:`. Keep secondary or extra diagrams in `Appendix:`
+  rather than stacking multiple figures in DAE.
 - Use stable wording in generic DAE prose. Avoid temporal or support-status
   words such as `currently`, `latest`, `now`, and `supported` unless the note is
   intentionally making a claim that should be marked for factual-risk review.
@@ -185,6 +215,51 @@ the Example in a separate paragraph that starts with `For example,`. Do not
 combine the Analogy and Example into one `Extra:` paragraph; that makes the
 card harder to scan and can fail deterministic DAE validation.
 
+When an Anki-backed atomic note includes a primary teaching graphic
+(`![[...]]`), place it on the reviewed card surface so Obsidian-to-Anki renders
+the embed during review. On Anki `Basic` notes, put that single primary figure
+on its own line on `Back:` immediately after the Example paragraph (before
+`END`), not only before `START`, after `END`, or in `Appendix:`. On Anki `Cloze`
+notes, place the primary figure in `Extra:` on its own line immediately after
+the Example paragraph by default so it cannot spoil a clozed deletion; place it
+on the `Cloze` question face after the Definition (before `Extra:`) only when
+explicitly confirmed non-spoiling. Keep secondary diagrams in `Appendix:` after
+`END`.
+
+Good (`Basic` primary teaching graphic on `Back:` after Example; optional
+secondary diagram in `Appendix:`):
+
+```markdown
+Back:
+An issue tree decomposes a complex question into non-overlapping branches.
+
+An issue tree is like a filing cabinet whose top drawers partition every document into one folder before splitting into sub-folders.
+
+For example, a product team investigating churn splits the root question into onboarding drop-off, pricing friction, and missing integrations before sizing each branch.
+
+![[issue-tree-diagram.png]]
+END
+
+Appendix:
+- Alternate tree layouts: ![[issue-tree-variants.png]]
+```
+
+Bad (sole teaching figure parked only in `Appendix:` after `END`, hidden from
+Anki review):
+
+```markdown
+Back:
+An issue tree decomposes a complex question into non-overlapping branches.
+
+An issue tree is like a filing cabinet whose top drawers partition every document into one folder before splitting into sub-folders.
+
+For example, a product team investigating churn splits the root question into onboarding drop-off, pricing friction, and missing integrations before sizing each branch.
+END
+
+Appendix:
+- Concept diagram: ![[issue-tree-diagram.png]]
+```
+
 If a synced `Cloze` note's cloze ordinals are still useful, preserve the
 existing ordinals and add or repair the DAE `Extra:` content instead of
 replacing the Anki note. Treat the edit as a normal synced update when no cloze
@@ -261,9 +336,13 @@ Obsidian material that is not tested in Anki goes in an optional `Appendix:`
 section after plain-prose DAE, or after Anki `END` when Anki is present, and
 before `Sources:`. Omit `Appendix:` completely when no non-card extras or
 unmentioned links are needed. When present, write a compact bulleted list.
-Typical non-card extras: caveats, figures, alternate formula forms, long
-displays, edge-case displays, lookup tables, worked-example calculations,
-syntax snippets, and commands. When a concept is not naturally named in DAE
+Typical non-card extras: caveats, secondary figures (extra diagrams beyond a
+note's primary teaching graphic), alternate formula forms, long displays,
+edge-case displays, lookup tables, worked-example calculations, multi-step
+procedures, common mistakes, syntax snippets, and commands. `Appendix:` is not
+the default home for a note's primary teaching graphic; place that single
+primary `![[...]]` figure after the Example on the reviewed surface instead.
+When a concept is not naturally named in DAE
 prose and is not already reachable in one hop from an existing inline link,
 `Appendix:` may include at most one to three unmentioned links formatted as
 untyped flat bullets with em-dash link context (`- [[Target|alias]] — <why to
@@ -272,7 +351,9 @@ as `Contrast:`, nested `- Related:` groups, or redundant clique dumps. When a
 formula completes the concept, put it in the Definition (with labels), not only
 in `Appendix:`. On Anki `Basic`, text only after `END`, only in post-Anki
 `Appendix:`, or only in pre-`START` prose while absent from `Back:`, is
-Obsidian-only and does not appear during review.
+Obsidian-only and does not appear during review. The same applies to a primary
+teaching graphic: embeds left only after `END` or in `Appendix:` do not appear
+on the Anki card.
 
 Keep top-level list items unindented and indent nested sub-bullets and nested
 numbered list items beneath a parent list item with exactly four spaces, never

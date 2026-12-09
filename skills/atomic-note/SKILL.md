@@ -57,9 +57,17 @@ authoring on its own.
    untyped `- [[Target|alias]] — <why to open it>` unmentioned links, and four
    spaces — never tabs — for nested sub-bullets and nested numbered items).
    Doctrine owns formula
-   placement, variable labels, sentence-case exceptions, and Anki visibility.
-   When a formula completes the definition, put it in the Definition after a
-   prose-first sentence. Write equations as LaTeX.
+   placement, variable labels, sentence-case exceptions, teaching graphic
+   placement, and Anki visibility. When a formula completes the definition, put
+   it in the Definition after a prose-first sentence. Write equations as LaTeX.
+   For foundational or difficult formula-bearing concepts, pair the symbolic
+   LaTeX formula and variable labels with a plain-English restatement in the
+   same Definition block (within 10-50 rendered words) and keep multi-step
+   procedures, common mistakes, and expanded worked algebra in `Appendix:`.
+   When a note includes a primary teaching graphic (`![[...]]`), place that
+   single primary figure on its own line immediately after the Example
+   paragraph (before `Appendix:` or `Sources:` on non-Anki notes) and keep
+   secondary diagrams in `Appendix:`.
 5. **Check both naming pairs.** Follow the doctrine's **Naming Alignment**
    section to select the applicable Definition source for plain-prose, legacy
    headed, `Basic`, or `Cloze` notes. Match the timestamp-prefixed filename to
@@ -70,10 +78,16 @@ authoring on its own.
    Definition source with the learner. Preserve a declared pre-existing
    filename scheme only under the doctrine's compatibility exception.
 6. **Draft Anki only when selected.** Read the doctrine's **Anki** section
-   before drafting a `Basic` or `Cloze` block, including Cloze wikilink safety.
-   For synced notes, preserve useful cloze ordinals. Reducing or renumbering
-   deletions, or changing between `Basic` and `Cloze`, requires the remediation
-   context's delete-sync-recreate flow.
+   before drafting a `Basic` or `Cloze` block, including Cloze wikilink safety
+   and primary teaching graphic placement (`Back:` after Example for `Basic`;
+   `Extra:` after Example by default for `Cloze`, or on the question face after
+   Definition only when explicitly non-spoiling). For synced notes, preserve
+   useful cloze ordinals; moving a `![[...]]` embed from `Appendix:` into
+   `Back:` or `Extra:` without changing the opening Definition sentence or card
+   model is a normal synced update that preserves the existing `<!--ID: ...-->`
+   and filename alignment. Reducing or renumbering deletions, or changing
+   between `Basic` and `Cloze`, requires the remediation context's
+   delete-sync-recreate flow.
 7. **Preview and write through Obsidian.** Read
    `references/remediation-context.md` before any vault mutation. Load the
    official Obsidian Markdown and file-management skills when available, verify
