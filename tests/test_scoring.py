@@ -1,11 +1,14 @@
 import unittest
 
 from shared.scripts.scoring import (
+    DIMENSION_NAMES,
+    DIMENSION_PENALTIES,
     bucket_for_score,
     canonicalize_findings,
     compute_clean,
     compute_final_score,
     compute_loss,
+    dimensions_for_findings,
 )
 
 
@@ -88,6 +91,27 @@ class ScoringTest(unittest.TestCase):
 
     def test_clean_rejects_fact_check_required(self):
         self.assertFalse(compute_clean(100, pending_model=False, fact_check_required=True))
+
+    def test_dimensions_for_findings_starts_at_100_applies_penalties_and_clamps_at_zero(self):
+        clean_dims = dimensions_for_findings([])
+        self.assertEqual(tuple(clean_dims), DIMENSION_NAMES)
+        self.assertTrue(all(score == 100 for score in clean_dims.values()))
+        self.assertIn("invalid_dae", DIMENSION_PENALTIES)
+
+        penalized = dimensions_for_findings(
+            [
+                {"code": "invalid_dae"},
+                {"code": "misfiled_reference"},
+                {"code": "missing_parent"},
+                {"code": "unclear"},
+            ]
+        )
+        self.assertEqual(penalized["structure"], 35)
+        self.assertEqual(penalized["atomicity"], 60)
+        self.assertEqual(penalized["dae_quality"], 0)
+        self.assertEqual(penalized["clarity"], 80)
+        self.assertEqual(penalized["connections"], 40)
+        self.assertEqual(penalized["metadata_card_safety"], 100)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
-import json
+from copy import deepcopy
 import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from shared.scripts.finding_codes import ALLOWED_FINDING_CODES, FINDING_RECOMMENDATION_MODES
 from shared.scripts.schema_validation import (
+    AUDIT_SCHEMA_VERSION,
     ValidationError,
     validate_audit_row,
     validate_audit_run_pair,
@@ -22,42 +24,13 @@ AUDIT_ROW_SCHEMA_PATH = REPO_ROOT / "shared" / "schemas" / "audit-row.schema.jso
 MODEL_JUDGMENT_SCHEMA_PATH = REPO_ROOT / "shared" / "schemas" / "model-judgment.schema.json"
 RUN_MANIFEST_SCHEMA_PATH = REPO_ROOT / "shared" / "schemas" / "run-manifest.schema.json"
 
-VALID_ROW = {
-    "schema_version": "1.0.0",
-    "run_id": "run-1",
-    "row_status": "complete",
-    "note_path": "Atomic Notes/202601010101 Example.md",
-    "note_link": "[[202601010101 Example]]",
-    "content_hash": "abc123",
-    "modified_time": "2026-06-05T12:00:00Z",
-    "score": 100,
-    "priority": None,
-    "clean": True,
-    "pending_model": False,
-    "dimensions": {
-        "structure": 100,
-        "atomicity": 100,
-        "dae_quality": 95,
-        "clarity": 95,
-        "connections": 90,
-        "metadata_card_safety": 100
-    },
-    "findings": [],
-    "recommendations": [],
-    "model_judgment": None,
-    "cache_status": "none",
-    "factual_risk": False,
-    "fact_check_required": False,
-    "config_snapshot": {},
-    "doctrine_version": "1.0.0",
-    "rubric_version": "1.0.0",
-    "prompt_version": "1.0.0"
-}
+SAMPLE_DIGEST = "a" * 64
+ALT_DIGEST = "b" * 64
 
 VALID_EMBEDDED_MODEL_JUDGMENT = {
-    "schema_version": "2.0.0",
-    "prompt_version": VALID_ROW["prompt_version"],
-    "note_path": VALID_ROW["note_path"],
+    "schema_version": AUDIT_SCHEMA_VERSION,
+    "contract_digest": SAMPLE_DIGEST,
+    "note_path": "Atomic Notes/202601010101 Example.md",
     "dimension_adjustments": {"clarity": -5},
     "findings": [
         {
@@ -75,10 +48,47 @@ VALID_EMBEDDED_MODEL_JUDGMENT = {
     "factual_risk_reason": None,
     "fact_check_required": False,
     "evidence": [],
+    "content_hash": "abc123",
+    "cache_key": "model-judgment:v2:" + ("c" * 64),
+    "model_identity": "synthetic-model",
+    "runner_identity": "command:v1",
+    "run_id": "run-1",
+}
+
+VALID_ROW = {
+    "schema_version": AUDIT_SCHEMA_VERSION,
+    "run_id": "run-1",
+    "row_status": "complete",
+    "review_status": "reviewed",
+    "note_path": "Atomic Notes/202601010101 Example.md",
+    "note_link": "[[202601010101 Example]]",
+    "content_hash": "abc123",
+    "modified_time": "2026-06-05T12:00:00Z",
+    "score": 100,
+    "priority": None,
+    "clean": True,
+    "pending_model": False,
+    "dimensions": {
+        "structure": 100,
+        "atomicity": 100,
+        "dae_quality": 95,
+        "clarity": 95,
+        "connections": 90,
+        "metadata_card_safety": 100,
+    },
+    "findings": [],
+    "recommendations": [],
+    "model_judgment": VALID_EMBEDDED_MODEL_JUDGMENT,
+    "cache_status": "miss",
+    "factual_risk": False,
+    "fact_check_required": False,
+    "config_snapshot": {},
+    "contract_digest": SAMPLE_DIGEST,
+    "integrity_checks": [],
 }
 
 VALID_MANIFEST = {
-    "schema_version": "1.0.0",
+    "schema_version": AUDIT_SCHEMA_VERSION,
     "run_id": "run-1",
     "started_at": "2026-06-05T12:00:00Z",
     "ended_at": "2026-06-05T12:00:01Z",
@@ -96,6 +106,7 @@ VALID_MANIFEST = {
         "P2": 0,
         "P3": 0,
         "no_change": 1,
+        "unreviewed": 0,
     },
     "validation_status": "not_run",
     "outputs": {
@@ -103,70 +114,88 @@ VALID_MANIFEST = {
         "manifest": "manifest.json",
     },
     "errors": [],
+    "model_coverage": {
+        "reviewed": 1,
+        "pending": 0,
+        "failed": 0,
+        "unavailable": 0,
+        "stale": 0,
+    },
+    "integrity_coverage": {},
+    "audit_mode": "selected:all",
+    "decisions": [],
 }
 
 
 class SchemaValidationTest(unittest.TestCase):
     def test_valid_row_passes(self):
-        validate_audit_row(dict(VALID_ROW), default_scan=True)
+        validate_audit_row(deepcopy(VALID_ROW), default_scan=True)
+
+    def test_legacy_row_versions_fail(self):
+        for version in ("1.0.0", "2.0.0"):
+            with self.subTest(version=version):
+                row = deepcopy(VALID_ROW)
+                row["schema_version"] = version
+                with self.assertRaises(ValidationError):
+                    validate_audit_row(row, default_scan=True)
+
+    def test_legacy_version_keys_fail(self):
+        row = deepcopy(VALID_ROW)
+        row["doctrine_version"] = "2.0.0"
+        with self.assertRaises(ValidationError):
+            validate_audit_row(row, default_scan=True)
+
+    def test_invalid_contract_digest_fails(self):
+        for bad in ("", "not-a-digest", "A" * 64, "a" * 63):
+            with self.subTest(contract_digest=bad):
+                row = deepcopy(VALID_ROW)
+                row["contract_digest"] = bad
+                with self.assertRaises(ValidationError):
+                    validate_audit_row(row, default_scan=True)
 
     def test_missing_required_key_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         del row["note_link"]
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_missing_model_judgment_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         del row["model_judgment"]
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
-    def test_valid_embedded_model_judgment_passes(self):
-        row = dict(VALID_ROW)
-        row["model_judgment"] = VALID_EMBEDDED_MODEL_JUDGMENT
-
-        validate_audit_row(row, default_scan=True)
-
     def test_embedded_model_judgment_note_path_must_match_row(self):
-        row = dict(VALID_ROW)
-        row["model_judgment"] = {
-            **VALID_EMBEDDED_MODEL_JUDGMENT,
-            "note_path": "Atomic Notes/202601010102 Other.md",
-        }
+        row = deepcopy(VALID_ROW)
+        row["model_judgment"]["note_path"] = "Atomic Notes/202601010102 Other.md"
 
         with self.assertRaisesRegex(ValidationError, r"model_judgment\.note_path mismatch"):
             validate_audit_row(row, default_scan=True)
 
-    def test_embedded_model_judgment_prompt_version_must_match_row(self):
-        row = dict(VALID_ROW)
-        row["model_judgment"] = {
-            **VALID_EMBEDDED_MODEL_JUDGMENT,
-            "prompt_version": "1.0.2",
-        }
+    def test_embedded_model_judgment_contract_digest_must_match_row(self):
+        row = deepcopy(VALID_ROW)
+        row["model_judgment"]["contract_digest"] = ALT_DIGEST
 
-        with self.assertRaisesRegex(ValidationError, r"model_judgment\.prompt_version mismatch"):
+        with self.assertRaisesRegex(ValidationError, r"model_judgment\.contract_digest mismatch"):
+            validate_audit_row(row, default_scan=True)
+
+    def test_embedded_model_judgment_content_hash_must_match_row(self):
+        row = deepcopy(VALID_ROW)
+        row["model_judgment"]["content_hash"] = "different"
+
+        with self.assertRaisesRegex(ValidationError, r"content_hash mismatch"):
             validate_audit_row(row, default_scan=True)
 
     def test_old_embedded_model_judgment_fails(self):
-        row = dict(VALID_ROW)
-        row["model_judgment"] = {
-            **VALID_EMBEDDED_MODEL_JUDGMENT,
-            "schema_version": "1.0.0",
-        }
+        row = deepcopy(VALID_ROW)
+        row["model_judgment"]["schema_version"] = "2.0.0"
 
-        with self.assertRaisesRegex(
-            ValidationError,
-            r"model_judgment\.schema_version must be 2\.0\.0",
-        ):
+        with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_malformed_embedded_model_judgment_fails(self):
-        row = dict(VALID_ROW)
-        row["model_judgment"] = {
-            **VALID_EMBEDDED_MODEL_JUDGMENT,
-            "fact_check_required": "false",
-        }
+        row = deepcopy(VALID_ROW)
+        row["model_judgment"]["fact_check_required"] = "false"
 
         with self.assertRaisesRegex(
             ValidationError,
@@ -175,103 +204,122 @@ class SchemaValidationTest(unittest.TestCase):
             validate_audit_row(row, default_scan=True)
 
     def test_extra_audit_row_key_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["extra"] = 1
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_created_time_none_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["created_time"] = None
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_factual_risk_reason_must_be_string_when_present(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["factual_risk_reason"] = 123
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
-    def test_skipped_default_scan_fails(self):
-        row = dict(VALID_ROW)
+    def test_skipped_default_scan_fails_for_reviewed_row(self):
+        row = deepcopy(VALID_ROW)
         row["row_status"] = "skipped"
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
+    def test_skipped_default_scan_passes_for_unfinished_pending_and_stale_rows(self):
+        for review_status in ("pending", "stale"):
+            with self.subTest(review_status=review_status):
+                row = deepcopy(VALID_ROW)
+                row.update(
+                    row_status="skipped",
+                    review_status=review_status,
+                    score=None,
+                    dimensions=None,
+                    priority=None,
+                    clean=False,
+                    pending_model=True,
+                    findings=[],
+                    recommendations=[],
+                    model_judgment=None,
+                    cache_status="none",
+                )
+                validate_audit_row(row, default_scan=True)
+
     def test_score_bool_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["score"] = True
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_unclosed_note_link_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["note_link"] = "[[Unclosed"
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_note_link_empty_alias_target_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["note_link"] = "[[|Alias]]"
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_non_string_note_path_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["note_path"] = 123
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_string_factual_risk_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["factual_risk"] = "medium"
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_string_pending_model_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["pending_model"] = "false"
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_invalid_row_status_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["row_status"] = "pending"
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_invalid_priority_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["priority"] = "P4"
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_invalid_cache_status_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["cache_status"] = "warm"
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_recommendations_must_be_list_of_objects(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["recommendations"] = {"mode": "improve-in-place", "message": "Tighten one alias."}
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_unknown_finding_code_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["findings"] = [{"code": "weak_connection", "message": "Not an allowed code."}]
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_out_of_range_score_fails(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["score"] = 101
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
     def test_skipped_non_default_scan_passes(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["row_status"] = "skipped"
         validate_audit_row(row, default_scan=False)
 
@@ -290,7 +338,7 @@ class SchemaValidationTest(unittest.TestCase):
         self.assertEqual(schema["properties"]["factual_risk"]["type"], "boolean")
 
     def test_row_carrying_a_decayed_latex_command_finding_validates(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["findings"] = [
             {
                 "code": "decayed_latex_command",
@@ -328,32 +376,41 @@ class SchemaValidationTest(unittest.TestCase):
         self.assertEqual(sorted(schema["properties"]["mode"]["enum"]), expected)
 
     def test_valid_run_manifest_passes(self):
-        validate_run_manifest(dict(VALID_MANIFEST))
+        validate_run_manifest(deepcopy(VALID_MANIFEST))
+
+    def test_legacy_run_manifest_versions_fail(self):
+        for version in ("1.0.0", "2.0.0"):
+            with self.subTest(version=version):
+                manifest = deepcopy(VALID_MANIFEST)
+                manifest["schema_version"] = version
+                with self.assertRaises(ValidationError):
+                    validate_run_manifest(manifest)
 
     def test_run_manifest_missing_required_key_fails(self):
-        manifest = dict(VALID_MANIFEST)
+        manifest = deepcopy(VALID_MANIFEST)
         del manifest["priority_counts"]
         with self.assertRaises(ValidationError):
             validate_run_manifest(manifest)
 
     def test_run_manifest_priority_counts_require_all_priorities(self):
-        manifest = dict(VALID_MANIFEST)
+        manifest = deepcopy(VALID_MANIFEST)
         manifest["priority_counts"] = {}
         with self.assertRaises(ValidationError):
             validate_run_manifest(manifest)
 
     def test_run_manifest_schema_requires_priority_counts_keys(self):
         schema = json.loads(RUN_MANIFEST_SCHEMA_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(schema["properties"]["schema_version"], {"const": AUDIT_SCHEMA_VERSION})
         self.assertEqual(
             schema["$defs"]["priority_counts"]["required"],
             ["P0", "P1", "P2", "P3", "no_change", "unreviewed"],
         )
 
     def test_valid_audit_run_pair_passes(self):
-        validate_audit_run_pair([dict(VALID_ROW)], dict(VALID_MANIFEST))
+        validate_audit_run_pair([deepcopy(VALID_ROW)], deepcopy(VALID_MANIFEST))
 
     def test_empty_audit_run_pair_passes_with_zero_counts(self):
-        manifest = dict(VALID_MANIFEST)
+        manifest = deepcopy(VALID_MANIFEST)
         manifest["run_id"] = "empty-run"
         manifest["total_notes"] = 0
         manifest["row_status_counts"] = {
@@ -368,24 +425,32 @@ class SchemaValidationTest(unittest.TestCase):
             "P2": 0,
             "P3": 0,
             "no_change": 0,
+            "unreviewed": 0,
+        }
+        manifest["model_coverage"] = {
+            "reviewed": 0,
+            "pending": 0,
+            "failed": 0,
+            "unavailable": 0,
+            "stale": 0,
         }
 
         validate_audit_run_pair([], manifest)
 
     def test_audit_run_pair_rejects_mismatched_run_id(self):
-        row = dict(VALID_ROW)
+        row = deepcopy(VALID_ROW)
         row["run_id"] = "other-run"
         with self.assertRaises(ValidationError):
-            validate_audit_run_pair([row], dict(VALID_MANIFEST))
+            validate_audit_run_pair([row], deepcopy(VALID_MANIFEST))
 
     def test_audit_run_pair_rejects_total_notes_mismatch(self):
-        manifest = dict(VALID_MANIFEST)
+        manifest = deepcopy(VALID_MANIFEST)
         manifest["total_notes"] = 2
         with self.assertRaises(ValidationError):
-            validate_audit_run_pair([dict(VALID_ROW)], manifest)
+            validate_audit_run_pair([deepcopy(VALID_ROW)], manifest)
 
     def test_audit_run_pair_rejects_row_status_counts_mismatch(self):
-        manifest = dict(VALID_MANIFEST)
+        manifest = deepcopy(VALID_MANIFEST)
         manifest["row_status_counts"] = {
             "complete": 0,
             "reused_cache": 1,
@@ -393,19 +458,20 @@ class SchemaValidationTest(unittest.TestCase):
             "skipped": 0,
         }
         with self.assertRaises(ValidationError):
-            validate_audit_run_pair([dict(VALID_ROW)], manifest)
+            validate_audit_run_pair([deepcopy(VALID_ROW)], manifest)
 
     def test_audit_run_pair_rejects_priority_counts_mismatch(self):
-        manifest = dict(VALID_MANIFEST)
+        manifest = deepcopy(VALID_MANIFEST)
         manifest["priority_counts"] = {
             "P0": 0,
             "P1": 1,
             "P2": 0,
             "P3": 0,
             "no_change": 0,
+            "unreviewed": 0,
         }
         with self.assertRaises(ValidationError):
-            validate_audit_run_pair([dict(VALID_ROW)], manifest)
+            validate_audit_run_pair([deepcopy(VALID_ROW)], manifest)
 
     def test_jsonl_file_validation_counts_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -477,7 +543,7 @@ class SchemaValidationTest(unittest.TestCase):
 
     def test_cli_non_default_scan_accepts_skipped_row(self):
         with tempfile.TemporaryDirectory() as tmp:
-            row = dict(VALID_ROW)
+            row = deepcopy(VALID_ROW)
             row["row_status"] = "skipped"
             path = Path(tmp) / "audit.jsonl"
             path.write_text(json.dumps(row) + "\n", encoding="utf-8")

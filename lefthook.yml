@@ -5,8 +5,6 @@ pre-commit:
   commands:
     tests:
       run: env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
-    fixture-jsonl:
-      run: env PYTHONDONTWRITEBYTECODE=1 python3 -m shared.scripts.validate_jsonl tests/golden/fixture-audit.jsonl
     skill-artifacts:
       run: env PYTHONDONTWRITEBYTECODE=1 python3 -m shared.scripts.sync_skill_artifacts --check
     repo-hygiene:

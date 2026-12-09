@@ -1,19 +1,32 @@
 import unittest
 import hashlib
 from copy import deepcopy
-from shared.scripts.schema_validation import ValidationError, validate_audit_row, validate_inventory_row
+from shared.scripts.schema_validation import (
+    AUDIT_SCHEMA_VERSION,
+    ValidationError,
+    validate_audit_row,
+    validate_inventory_row,
+)
 from shared.scripts.model_contract import build_cache_key
+
+
+SAMPLE_DIGEST = "a" * 64
 
 
 def inventory_row():
     return {
-        "artifact_type": "audit_inventory", "schema_version": "1.0.0",
-        "run_id": "synthetic", "note_path": "Atomic Notes/Example.md",
-        "note_link": "[[Atomic Notes/Example|Example]]", "content": "# Example\n\nA test idea.",
-        "content_hash": hashlib.sha256(b"# Example\n\nA test idea.").hexdigest(), "modified_time": "2000-01-01T00:00:00Z",
-        "doctrine_version": "1.0.9", "rubric_version": "1.0.4",
-        "prompt_version": "2.0.0", "audit_mode": "selected:synthetic",
-        "config_snapshot": {}, "integrity_checks": [],
+        "artifact_type": "audit_inventory",
+        "schema_version": AUDIT_SCHEMA_VERSION,
+        "run_id": "synthetic",
+        "note_path": "Atomic Notes/Example.md",
+        "note_link": "[[Atomic Notes/Example|Example]]",
+        "content": "# Example\n\nA test idea.",
+        "content_hash": hashlib.sha256(b"# Example\n\nA test idea.").hexdigest(),
+        "modified_time": "2000-01-01T00:00:00Z",
+        "contract_digest": SAMPLE_DIGEST,
+        "audit_mode": "selected:synthetic",
+        "config_snapshot": {},
+        "integrity_checks": [],
     }
 
 
@@ -21,10 +34,22 @@ def pending_row():
     i = inventory_row()
     for k in ("artifact_type", "content", "audit_mode"):
         i.pop(k)
-    i.update(schema_version="2.0.0", row_status="skipped", review_status="pending",
-             score=None, dimensions=None, priority=None, clean=False, pending_model=True,
-             findings=[], recommendations=[], model_judgment=None, cache_status="none",
-             factual_risk=False, fact_check_required=False)
+    i.update(
+        schema_version=AUDIT_SCHEMA_VERSION,
+        row_status="skipped",
+        review_status="pending",
+        score=None,
+        dimensions=None,
+        priority=None,
+        clean=False,
+        pending_model=True,
+        findings=[],
+        recommendations=[],
+        model_judgment=None,
+        cache_status="none",
+        factual_risk=False,
+        fact_check_required=False,
+    )
     return i
 
 
@@ -44,7 +69,7 @@ class ModelLedContractTest(unittest.TestCase):
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
-    def test_inventory_rejects_legacy_row_and_unsafe_paths(self):
+    def test_inventory_rejects_legacy_row_invalid_digest_and_unsafe_paths(self):
         validate_inventory_row(inventory_row())
         with self.assertRaisesRegex(ValidationError, "inventory"):
             validate_inventory_row(pending_row())
@@ -52,15 +77,34 @@ class ModelLedContractTest(unittest.TestCase):
         row["note_path"] = "../outside.md"
         with self.assertRaises(ValidationError):
             validate_inventory_row(row)
+        bad_digest = inventory_row()
+        bad_digest["contract_digest"] = "not-sha256"
+        with self.assertRaises(ValidationError):
+            validate_inventory_row(bad_digest)
+        old_version = inventory_row()
+        old_version["schema_version"] = "1.0.0"
+        with self.assertRaises(ValidationError):
+            validate_inventory_row(old_version)
 
-    def test_model_identity_and_runner_contract_bind_cache(self):
-        args = dict(note_path="a.md", content_hash="h", doctrine_version="1",
-                    rubric_version="1", prompt_version="2", audit_mode="all",
-                    model_identity="synthetic-model", runner_identity="command:v1")
+    def test_model_identity_contract_digest_and_runner_bind_cache(self):
+        args = dict(
+            note_path="a.md",
+            content_hash="h",
+            contract_digest=SAMPLE_DIGEST,
+            audit_mode="all",
+            model_identity="synthetic-model",
+            runner_identity="command:v1",
+        )
         key = build_cache_key(**args)
-        for field in ("model_identity", "runner_identity", "content_hash"):
+        self.assertTrue(key.startswith("model-judgment:v2:"))
+        for field, value in (
+            ("model_identity", "different"),
+            ("runner_identity", "different"),
+            ("content_hash", "different"),
+            ("contract_digest", "b" * 64),
+        ):
             changed = dict(args)
-            changed[field] = "different"
+            changed[field] = value
             with self.subTest(field=field):
                 self.assertNotEqual(key, build_cache_key(**changed))
 

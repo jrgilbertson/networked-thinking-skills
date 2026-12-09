@@ -1,9 +1,11 @@
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
 
 from shared.scripts.audit_inventory import inventory_vault, evidence_directory
-from shared.scripts.schema_validation import ValidationError, validate_inventory_row
+from shared.scripts.model_contract import compute_contract_digest
+from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION, ValidationError, validate_inventory_row
 
 
 class FakeAnki:
@@ -33,6 +35,8 @@ class AuditInventoryTest(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             row = rows[0]
             validate_inventory_row(row)
+            self.assertEqual(row['schema_version'], AUDIT_SCHEMA_VERSION)
+            self.assertEqual(row['contract_digest'], compute_contract_digest())
             self.assertNotIn('score', row)
             self.assertNotIn('findings', row)
             checks = row['integrity_checks']
@@ -228,3 +232,38 @@ class AuditInventoryTest(unittest.TestCase):
             self.assertEqual(client.requests[0], ('notesInfo', {'notes': [123]}))
             self.assertEqual(sum(c['code'] == 'unsynced_card' for c in checks), 1)
             self.assertEqual([c['status'] for c in checks if c['source'] == 'anki'], ['passed'])
+
+    def test_structure_parent_match_preserves_periods_in_note_title(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            stem = "202601010110 A dotted title has one sentence. A second sentence stays in the title"
+            self.make_note(root, f"{stem}.md", "---\ntitle: Dotted\n---\n# Dotted\n\nSynthetic body.\n")
+            structure_dir = root / "Structure Notes"
+            structure_dir.mkdir(parents=True, exist_ok=True)
+            (structure_dir / "Index.md").write_text(f"- [[{stem}]]\n", encoding="utf-8")
+            row = inventory_vault(root, run_id="synthetic")[0]
+            parent_check = next(c for c in row["integrity_checks"] if c["code"] == "parent_link")
+            self.assertEqual(parent_check["status"], "passed")
+
+    def test_structure_parent_match_preserves_backticks_in_note_title(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            stem = "202601010111 There are multiple ways to use a `for` statement"
+            self.make_note(root, f"{stem}.md", "---\ntitle: Loop\n---\n# Loop\n\nSynthetic body.\n")
+            structure_dir = root / "Structure Notes"
+            structure_dir.mkdir(parents=True, exist_ok=True)
+            (structure_dir / "Index.md").write_text(f"- [[{stem}]]\n", encoding="utf-8")
+            row = inventory_vault(root, run_id="synthetic")[0]
+            parent_check = next(c for c in row["integrity_checks"] if c["code"] == "parent_link")
+            self.assertEqual(parent_check["status"], "passed")
+
+    def test_content_hash_uses_normalized_note_text(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            stem = "202601010201 CRLF Note"
+            note_path = root / "Atomic Notes" / f"{stem}.md"
+            note_path.parent.mkdir(parents=True, exist_ok=True)
+            note_path.write_bytes(b"---\ntitle: CRLF\n---\r\n# CRLF\r\n\r\nNormalized text.\r\n")
+            row = inventory_vault(root, run_id="crlf-test")[0]
+            expected_hash = hashlib.sha256(note_path.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
+            self.assertEqual(row["content_hash"], expected_hash)

@@ -1,38 +1,43 @@
-import json
+from contextlib import redirect_stderr, redirect_stdout
 import io
+import json
 import os
+from pathlib import Path
 import shlex
 import sys
-from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
 import tempfile
 import unittest
 
-from shared.scripts.audit_engine import PROMPT_VERSION
+from shared.scripts.audit_inventory import inventory_vault
 from shared.scripts.collect_model_judgments import (
     CodexRunner,
     CommandRunner,
     RunnerInvocationError,
     _build_runner,
     _parse_args,
+    _runner_identity,
     collect_model_judgments,
     parse_model_output,
     render_batch_prompt,
 )
-from shared.scripts.schema_validation import ValidationError
+from shared.scripts.model_contract import compute_contract_digest, inventory_cache_key
+from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION, ValidationError
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_VAULT = REPO_ROOT / "tests" / "fixtures" / "tiny-vault"
-AUDIT_JSONL = REPO_ROOT / "tests" / "golden" / "fixture-audit.jsonl"
 
 
-def load_fixture_rows() -> list[dict[str, object]]:
-    return [
-        json.loads(line)
-        for line in AUDIT_JSONL.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+def write_fixture_inventory(tmp_path: Path, *, limit: int | None = None) -> tuple[list[dict[str, object]], Path]:
+    rows = inventory_vault(FIXTURE_VAULT, run_id="fixture-inventory")
+    if limit is not None:
+        rows = rows[:limit]
+    inventory_path = tmp_path / "inventory.jsonl"
+    inventory_path.write_text(
+        "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+    return rows, inventory_path
 
 
 def judgment_for(note_path: str, *, findings: list[dict[str, object]] | None = None) -> dict[str, object]:
@@ -50,14 +55,28 @@ def judgment_for(note_path: str, *, findings: list[dict[str, object]] | None = N
 
 
 def stored_judgment_for(
-    note_path: str,
+    row: dict[str, object],
     *,
-    prompt_version: str = "1.0.6",
+    runner: object,
+    model_identity: str = "synthetic-model",
+    contract_digest: str | None = None,
 ) -> dict[str, object]:
+    digest = contract_digest if contract_digest is not None else str(row["contract_digest"])
+    runner_id = _runner_identity(runner)
+    cache_row = {**row, "contract_digest": digest}
     return {
-        **judgment_for(note_path),
-        "schema_version": "2.0.0",
-        "prompt_version": prompt_version,
+        **judgment_for(str(row["note_path"])),
+        "schema_version": AUDIT_SCHEMA_VERSION,
+        "contract_digest": digest,
+        "content_hash": str(row["content_hash"]),
+        "cache_key": inventory_cache_key(
+            cache_row,
+            model_identity=model_identity,
+            runner_identity=runner_id,
+        ),
+        "model_identity": model_identity,
+        "runner_identity": runner_id,
+        "run_id": str(row["run_id"]),
     }
 
 
@@ -107,6 +126,26 @@ class InvocationFailureRunner:
 
 
 class CollectModelJudgmentsTest(unittest.TestCase):
+    def test_cli_rejects_retired_audit_jsonl_flag(self):
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), self.assertRaises(SystemExit) as ctx:
+            _parse_args(
+                [
+                    "--vault",
+                    str(FIXTURE_VAULT),
+                    "--inventory-jsonl",
+                    "/tmp/inventory.jsonl",
+                    "--audit-jsonl",
+                    "/tmp/legacy.jsonl",
+                    "--output-jsonl",
+                    "/tmp/model-judgments.jsonl",
+                    "--raw-dir",
+                    "/tmp/model-raw",
+                ]
+            )
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("--audit-jsonl", stderr.getvalue())
+
     def test_build_runner_selects_codex_and_legacy_compatibility(self):
         args = _parse_args(
             [
@@ -114,8 +153,8 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                 "codex",
                 "--vault",
                 str(FIXTURE_VAULT),
-                "--audit-jsonl",
-                str(AUDIT_JSONL),
+                "--inventory-jsonl",
+                "/tmp/inventory.jsonl",
                 "--output-jsonl",
                 "/tmp/model-judgments.jsonl",
                 "--raw-dir",
@@ -139,8 +178,8 @@ class CollectModelJudgmentsTest(unittest.TestCase):
             [
                 "--vault",
                 str(FIXTURE_VAULT),
-                "--audit-jsonl",
-                str(AUDIT_JSONL),
+                "--inventory-jsonl",
+                "/tmp/inventory.jsonl",
                 "--output-jsonl",
                 "/tmp/model-judgments.jsonl",
                 "--raw-dir",
@@ -161,8 +200,8 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                 "command",
                 "--vault",
                 str(FIXTURE_VAULT),
-                "--audit-jsonl",
-                str(AUDIT_JSONL),
+                "--inventory-jsonl",
+                "/tmp/inventory.jsonl",
                 "--output-jsonl",
                 "/tmp/model-judgments.jsonl",
                 "--raw-dir",
@@ -183,8 +222,8 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                         "fake-agent",
                         "--vault",
                         str(FIXTURE_VAULT),
-                        "--audit-jsonl",
-                        str(AUDIT_JSONL),
+                        "--inventory-jsonl",
+                        "/tmp/inventory.jsonl",
                         "--output-jsonl",
                         "/tmp/model-judgments.jsonl",
                         "--raw-dir",
@@ -213,8 +252,8 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                         "fake-agent",
                         "--vault",
                         str(FIXTURE_VAULT),
-                        "--audit-jsonl",
-                        str(AUDIT_JSONL),
+                        "--inventory-jsonl",
+                        "/tmp/inventory.jsonl",
                         "--output-jsonl",
                         "/tmp/model-judgments.jsonl",
                         "--raw-dir",
@@ -227,11 +266,10 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                     _build_runner(args)
 
     def test_command_runner_can_write_final_response_to_output_path(self):
-        rows = load_fixture_rows()[:1]
-        judgments = [judgment_for(str(rows[0]["note_path"]))]
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            rows, _ = write_fixture_inventory(tmp_path, limit=1)
+            judgments = [judgment_for(str(rows[0]["note_path"]))]
             script = tmp_path / "write_output.py"
             script.write_text(
                 "import sys\n"
@@ -323,6 +361,7 @@ class CollectModelJudgmentsTest(unittest.TestCase):
     def test_collect_model_judgments_with_command_runner_stdout(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            _, inventory_path = write_fixture_inventory(tmp_path)
             script = tmp_path / "fake_agent.py"
             script.write_text(
                 "import json\n"
@@ -353,7 +392,7 @@ class CollectModelJudgmentsTest(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 count = collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
+                    inventory_jsonl=inventory_path,
                     output_jsonl=output,
                     raw_dir=tmp_path / "raw",
                     max_notes=2,
@@ -369,6 +408,7 @@ class CollectModelJudgmentsTest(unittest.TestCase):
     def test_command_runner_output_path_placeholder_survives_relative_raw_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            _, inventory_path = write_fixture_inventory(tmp_path)
             script = tmp_path / "write_output.py"
             script.write_text(
                 "import json\n"
@@ -407,7 +447,7 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                 with redirect_stdout(io.StringIO()):
                     count = collect_model_judgments(
                         vault_root=FIXTURE_VAULT,
-                        audit_jsonl=AUDIT_JSONL,
+                        inventory_jsonl=inventory_path,
                         output_jsonl=output,
                         raw_dir=Path("relative-raw"),
                         max_notes=1,
@@ -422,49 +462,54 @@ class CollectModelJudgmentsTest(unittest.TestCase):
             self.assertTrue((tmp_path / "relative-raw" / "batch-00001-last-message.jsonl").exists())
 
     def test_parse_model_output_accepts_jsonl_json_array_and_fence(self):
-        rows = load_fixture_rows()
-        judgments = [judgment_for(str(row["note_path"])) for row in rows[:2]]
+        with tempfile.TemporaryDirectory() as tmp:
+            rows, _ = write_fixture_inventory(Path(tmp), limit=2)
+            judgments = [judgment_for(str(row["note_path"])) for row in rows]
 
-        self.assertEqual(parse_model_output(jsonl_for(judgments)), judgments)
-        self.assertEqual(parse_model_output(json.dumps(judgments)), judgments)
-        self.assertEqual(parse_model_output(f"```jsonl\n{jsonl_for(judgments)}```"), judgments)
+            self.assertEqual(parse_model_output(jsonl_for(judgments)), judgments)
+            self.assertEqual(parse_model_output(json.dumps(judgments)), judgments)
+            self.assertEqual(parse_model_output(f"```jsonl\n{jsonl_for(judgments)}```"), judgments)
 
     def test_parse_model_output_rejects_non_object_line(self):
         with self.assertRaises(ValidationError):
             parse_model_output("[1]\n")
 
     def test_render_batch_prompt_contains_exact_note_paths_and_jsonl_instruction(self):
-        rows = load_fixture_rows()[:2]
+        with tempfile.TemporaryDirectory() as tmp:
+            rows, _ = write_fixture_inventory(Path(tmp), limit=2)
 
-        prompt = render_batch_prompt(FIXTURE_VAULT, rows)
+            prompt = render_batch_prompt(FIXTURE_VAULT, rows)
 
-        self.assertIn("Return strict JSONL only", prompt)
-        self.assertIn(str(rows[0]["note_path"]), prompt)
-        self.assertIn(str(rows[1]["content_hash"]), prompt)
-        self.assertIn("NOTE_CONTENT_START", prompt)
+            self.assertIn("Return strict JSONL only", prompt)
+            self.assertIn("contract digest", prompt)
+            self.assertIn(str(rows[0]["note_path"]), prompt)
+            self.assertIn(str(rows[1]["content_hash"]), prompt)
+            self.assertIn("NOTE_CONTENT_START", prompt)
 
     def test_render_batch_prompt_rejects_backslash_note_path(self):
         for bad_path in ("Atomic Notes\\Example.md", "..\\Outside.md"):
             with self.subTest(note_path=bad_path):
                 row = {
                     "note_path": bad_path,
+                    "content": "# Example\n",
                     "content_hash": "0" * 64,
                 }
                 with self.assertRaisesRegex(ValidationError, "note path must stay inside vault"):
                     render_batch_prompt(FIXTURE_VAULT, [row])
 
     def test_collect_model_judgments_writes_valid_output(self):
-        rows = load_fixture_rows()[:3]
-        judgments = [judgment_for(str(row["note_path"])) for row in rows]
-        runner = FakeRunner([jsonl_for(judgments)])
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            rows, inventory_path = write_fixture_inventory(tmp_path, limit=3)
+            judgments = [judgment_for(str(row["note_path"])) for row in rows]
+            runner = FakeRunner([jsonl_for(judgments)])
             output = tmp_path / "model-judgments.jsonl"
-            with redirect_stdout(io.StringIO()):
+
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
                 count = collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
+                    inventory_jsonl=inventory_path,
                     output_jsonl=output,
                     raw_dir=tmp_path / "raw",
                     max_notes=3,
@@ -474,31 +519,27 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                 )
 
             self.assertEqual(count, 3)
+            self.assertIn("completed=3", stdout.getvalue())
             stored = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(len(stored), 3)
             self.assertEqual(
-                [judgment["prompt_version"] for judgment in stored],
-                [PROMPT_VERSION] * len(rows),
+                [judgment["contract_digest"] for judgment in stored],
+                [compute_contract_digest()] * len(rows),
             )
             self.assertEqual(len(runner.prompts), 1)
 
-    def test_collect_model_judgments_rejects_stale_audit_before_runner_invocation(self):
-        row = load_fixture_rows()[0]
-        row["prompt_version"] = "1.0.0"
-        runner = FakeRunner([])
-
+    def test_collect_model_judgments_rejects_stale_inventory_before_runner_invocation(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            audit_jsonl = tmp_path / "stale-audit.jsonl"
-            audit_jsonl.write_text(jsonl_for([row]), encoding="utf-8")
+            rows, inventory_path = write_fixture_inventory(tmp_path, limit=1)
+            rows[0]["contract_digest"] = "0" * 64
+            inventory_path.write_text(jsonl_for(rows), encoding="utf-8")
+            runner = FakeRunner([])
 
-            with self.assertRaisesRegex(
-                ValidationError,
-                "rerun the deterministic audit before collecting model judgments",
-            ):
+            with self.assertRaisesRegex(ValidationError, "contract_digest mismatch"):
                 collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=audit_jsonl,
+                    inventory_jsonl=inventory_path,
                     output_jsonl=tmp_path / "model-judgments.jsonl",
                     raw_dir=tmp_path / "raw",
                     max_notes=1,
@@ -509,71 +550,70 @@ class CollectModelJudgmentsTest(unittest.TestCase):
             self.assertEqual(runner.prompts, [])
 
     def test_collect_model_judgments_resumes_existing_output(self):
-        rows = load_fixture_rows()[:3]
-        completed = stored_judgment_for(
-            str(rows[0]["note_path"]),
-            prompt_version=str(rows[0]["prompt_version"]),
-        )
-        remaining = [judgment_for(str(row["note_path"])) for row in rows[1:]]
-        runner = FakeRunner([jsonl_for(remaining)])
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            rows, inventory_path = write_fixture_inventory(tmp_path, limit=3)
+            remaining = [judgment_for(str(row["note_path"])) for row in rows[1:]]
+            runner = FakeRunner([jsonl_for(remaining)])
+            completed = stored_judgment_for(rows[0], runner=runner)
             output = tmp_path / "model-judgments.jsonl"
             output.write_text(jsonl_for([completed]), encoding="utf-8")
 
             with redirect_stdout(io.StringIO()):
                 count = collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
+                    inventory_jsonl=inventory_path,
                     output_jsonl=output,
                     raw_dir=tmp_path / "raw",
                     max_notes=3,
                     max_chars=100_000,
                     limit=3,
                     runner=runner,
+                    model_identity="synthetic-model",
                 )
 
             self.assertEqual(count, 3)
             self.assertNotIn(str(rows[0]["note_path"]), runner.prompts[0])
 
-    def test_collect_model_judgments_rejects_stale_resumed_prompt_version(self):
-        row = load_fixture_rows()[0]
-        runner = FakeRunner([])
-
+    def test_collect_model_judgments_reruns_stale_resumed_contract_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            rows, inventory_path = write_fixture_inventory(tmp_path, limit=1)
+            runner = FakeRunner([jsonl_for([judgment_for(str(rows[0]["note_path"]))])])
+            stale = stored_judgment_for(rows[0], runner=runner, contract_digest="0" * 64)
             output = tmp_path / "model-judgments.jsonl"
-            output.write_text(
-                jsonl_for([stored_judgment_for(str(row["note_path"]), prompt_version="1.0.0")]),
-                encoding="utf-8",
-            )
+            output.write_text(jsonl_for([stale]), encoding="utf-8")
 
-            with self.assertRaisesRegex(ValidationError, "prompt_version mismatch"):
-                collect_model_judgments(
+            with redirect_stdout(io.StringIO()):
+                count = collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
+                    inventory_jsonl=inventory_path,
                     output_jsonl=output,
                     raw_dir=tmp_path / "raw",
                     max_notes=1,
                     max_chars=100_000,
                     limit=1,
                     runner=runner,
+                    model_identity="synthetic-model",
                 )
 
-    def test_collect_model_judgments_rejects_resumed_judgment_without_prompt_version(self):
-        row = load_fixture_rows()[0]
-        runner = FakeRunner([])
+            self.assertEqual(count, 1)
+            self.assertEqual(len(runner.prompts), 1)
+            stored = json.loads(output.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(stored["contract_digest"], rows[0]["contract_digest"])
 
+    def test_collect_model_judgments_rejects_resumed_judgment_without_contract_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            rows, inventory_path = write_fixture_inventory(tmp_path, limit=1)
+            runner = FakeRunner([])
             output = tmp_path / "model-judgments.jsonl"
-            output.write_text(jsonl_for([judgment_for(str(row["note_path"]))]), encoding="utf-8")
+            output.write_text(jsonl_for([judgment_for(str(rows[0]["note_path"]))]), encoding="utf-8")
 
-            with self.assertRaisesRegex(ValidationError, "missing required keys: prompt_version"):
+            with self.assertRaises(ValidationError):
                 collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
+                    inventory_jsonl=inventory_path,
                     output_jsonl=output,
                     raw_dir=tmp_path / "raw",
                     max_notes=1,
@@ -583,24 +623,24 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                 )
 
     def test_collect_model_judgments_splits_and_retries_invalid_batch(self):
-        rows = load_fixture_rows()[:2]
-        bad_batch = jsonl_for(
-            [
-                judgment_for("Atomic Notes/Wrong.md"),
-                judgment_for(str(rows[1]["note_path"])),
-            ]
-        )
-        first = jsonl_for([judgment_for(str(rows[0]["note_path"]))])
-        second = jsonl_for([judgment_for(str(rows[1]["note_path"]))])
-        runner = FakeRunner([bad_batch, first, second])
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            rows, inventory_path = write_fixture_inventory(tmp_path, limit=2)
+            bad_batch = jsonl_for(
+                [
+                    judgment_for("Atomic Notes/Wrong.md"),
+                    judgment_for(str(rows[1]["note_path"])),
+                ]
+            )
+            first = jsonl_for([judgment_for(str(rows[0]["note_path"]))])
+            second = jsonl_for([judgment_for(str(rows[1]["note_path"]))])
+            runner = FakeRunner([bad_batch, first, second])
             output = tmp_path / "model-judgments.jsonl"
+
             with redirect_stdout(io.StringIO()):
                 count = collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
+                    inventory_jsonl=inventory_path,
                     output_jsonl=output,
                     raw_dir=tmp_path / "raw",
                     max_notes=2,
@@ -613,17 +653,16 @@ class CollectModelJudgmentsTest(unittest.TestCase):
             self.assertEqual(len(runner.prompts), 3)
 
     def test_collect_model_judgments_does_not_split_programmer_errors(self):
-        runner = BrokenRunner()
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            output = tmp_path / "model-judgments.jsonl"
+            _, inventory_path = write_fixture_inventory(tmp_path, limit=2)
+            runner = BrokenRunner()
 
             with self.assertRaises(AssertionError):
                 collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
-                    output_jsonl=output,
+                    inventory_jsonl=inventory_path,
+                    output_jsonl=tmp_path / "model-judgments.jsonl",
                     raw_dir=tmp_path / "raw",
                     max_notes=2,
                     max_chars=100_000,
@@ -634,17 +673,16 @@ class CollectModelJudgmentsTest(unittest.TestCase):
             self.assertEqual(len(runner.prompts), 1)
 
     def test_collect_model_judgments_does_not_split_os_errors(self):
-        runner = OSErrorRunner()
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            output = tmp_path / "model-judgments.jsonl"
+            _, inventory_path = write_fixture_inventory(tmp_path, limit=2)
+            runner = OSErrorRunner()
 
             with self.assertRaises(OSError):
                 collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
-                    output_jsonl=output,
+                    inventory_jsonl=inventory_path,
+                    output_jsonl=tmp_path / "model-judgments.jsonl",
                     raw_dir=tmp_path / "raw",
                     max_notes=2,
                     max_chars=100_000,
@@ -655,17 +693,16 @@ class CollectModelJudgmentsTest(unittest.TestCase):
             self.assertEqual(len(runner.prompts), 1)
 
     def test_collect_model_judgments_does_not_split_runner_invocation_errors(self):
-        runner = InvocationFailureRunner()
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            output = tmp_path / "model-judgments.jsonl"
+            _, inventory_path = write_fixture_inventory(tmp_path, limit=2)
+            runner = InvocationFailureRunner()
 
             with self.assertRaises(RunnerInvocationError):
                 collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
-                    output_jsonl=output,
+                    inventory_jsonl=inventory_path,
+                    output_jsonl=tmp_path / "model-judgments.jsonl",
                     raw_dir=tmp_path / "raw",
                     max_notes=2,
                     max_chars=100_000,
@@ -676,22 +713,18 @@ class CollectModelJudgmentsTest(unittest.TestCase):
             self.assertEqual(len(runner.prompts), 1)
 
     def test_duplicate_existing_judgment_fails(self):
-        rows = load_fixture_rows()[:1]
-        duplicate = stored_judgment_for(
-            str(rows[0]["note_path"]),
-            prompt_version=str(rows[0]["prompt_version"]),
-        )
-        runner = FakeRunner([])
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            rows, inventory_path = write_fixture_inventory(tmp_path, limit=1)
+            runner = FakeRunner([])
+            duplicate = stored_judgment_for(rows[0], runner=runner)
             output = tmp_path / "model-judgments.jsonl"
             output.write_text(jsonl_for([duplicate, duplicate]), encoding="utf-8")
 
             with self.assertRaises(ValidationError):
                 collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
+                    inventory_jsonl=inventory_path,
                     output_jsonl=output,
                     raw_dir=tmp_path / "raw",
                     max_notes=1,
@@ -701,22 +734,20 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                 )
 
     def test_existing_judgment_outside_selected_rows_fails(self):
-        rows = load_fixture_rows()[:2]
-        outside_selected_rows = stored_judgment_for(
-            str(rows[1]["note_path"]),
-            prompt_version=str(rows[1]["prompt_version"]),
-        )
-        runner = FakeRunner([])
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            all_rows, _ = write_fixture_inventory(tmp_path, limit=2)
+            selected_path = tmp_path / "selected-inventory.jsonl"
+            selected_path.write_text(jsonl_for([all_rows[0]]), encoding="utf-8")
+            runner = FakeRunner([])
+            outside_selected_rows = stored_judgment_for(all_rows[1], runner=runner)
             output = tmp_path / "model-judgments.jsonl"
             output.write_text(jsonl_for([outside_selected_rows]), encoding="utf-8")
 
             with self.assertRaises(ValidationError):
                 collect_model_judgments(
                     vault_root=FIXTURE_VAULT,
-                    audit_jsonl=AUDIT_JSONL,
+                    inventory_jsonl=selected_path,
                     output_jsonl=output,
                     raw_dir=tmp_path / "raw",
                     max_notes=1,

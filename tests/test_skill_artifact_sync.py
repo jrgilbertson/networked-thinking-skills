@@ -26,15 +26,17 @@ class SkillArtifactSyncTest(unittest.TestCase):
         )
         audit = ARTIFACT_SPECS["atomic-note-audit"]
         self.assertIn("model-judgment.schema.json", audit.schemas)
-        self.assertIn("audit_notes.py", audit.scripts)
+        self.assertIn("audit_inventory.py", audit.scripts)
         self.assertIn("obsidian_cli.py", audit.scripts)
+        self.assertNotIn("audit_engine.py", audit.scripts)
+        self.assertNotIn("audit_notes.py", audit.scripts)
         self.assertNotIn("make_fixture_vault.py", audit.scripts)
 
     def test_render_markdown_rewrites_shared_paths(self):
         source = textwrap.dedent(
             """\
             Load `../../shared/references/doctrine.md`.
-            Run `python3 -m shared.scripts.audit_notes --help`.
+            Run `python3 -m shared.scripts.audit_inventory --help`.
             Validate `shared/schemas/model-judgment.schema.json`.
             See `shared/scripts/finding_codes.py`.
             """
@@ -43,7 +45,7 @@ class SkillArtifactSyncTest(unittest.TestCase):
         rendered = render_markdown_text(source)
 
         self.assertIn("`references/doctrine.md`", rendered)
-        self.assertIn("`python3 scripts/audit_notes.py --help`", rendered)
+        self.assertIn("`python3 scripts/audit_inventory.py --help`", rendered)
         self.assertIn("`schemas/model-judgment.schema.json`", rendered)
         self.assertIn("`scripts/finding_codes.py`", rendered)
         self.assertEqual(find_stale_shared_references(rendered), [])
@@ -67,8 +69,8 @@ class SkillArtifactSyncTest(unittest.TestCase):
             [
                 "../../shared/references/doctrine.md",
                 "../shared/references/doctrine.md",
-                "shared/scripts/audit_notes.py",
-                "shared.scripts.audit_notes",
+                "shared/scripts/audit_inventory.py",
+                "shared.scripts.audit_inventory",
                 "from shared import scripts",
             ]
         )

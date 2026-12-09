@@ -2,36 +2,65 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
+from datetime import datetime, timezone
 import hashlib
 import json
+from pathlib import Path, PurePosixPath
 import re
 import sys
-from collections import Counter
-from pathlib import Path, PurePosixPath
-from typing import Callable, Any
+from typing import Any, Callable
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from shared.scripts.audit_engine import DOCTRINE_VERSION, RUBRIC_VERSION, _load_structure_targets, _utc_now
 from shared.scripts.config import DEFAULT_CONFIG, resolve_config
 from shared.scripts.markdown_parse import (
     HTML_COMMENT_RE,
-    extract_frontmatter,
-    extract_wikilinks,
-    extract_headings,
-    count_anki_blocks,
-    decayed_latex_commands,
-    dae_section_starts_lowercase,
-    _structural_markdown,
     _extract_anki_card_texts,
     _mask_fenced_code_blocks,
     _mask_indented_code_blocks,
     _mask_inline_code_spans,
+    _structural_markdown,
+    count_anki_blocks,
+    dae_section_starts_lowercase,
+    decayed_latex_commands,
+    extract_frontmatter,
+    extract_headings,
+    extract_wikilinks,
 )
-from shared.scripts.model_contract import MODEL_PROMPT_VERSION
-from shared.scripts.schema_validation import ValidationError, validate_inventory_row
+from shared.scripts.model_contract import compute_contract_digest
+from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION, ValidationError, validate_inventory_row
 from shared.scripts.verify_anki_notes import ANKI_ID_RE, AnkiConnectClient, _visible_field_text
+
+
+def _utc_now() -> str:
+    return _to_iso_utc(datetime.now(timezone.utc))
+
+
+def _to_iso_utc(value: datetime) -> str:
+    return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _load_structure_targets(structure_folder: Path) -> set[str]:
+    targets: set[str] = set()
+    if not structure_folder.exists():
+        return targets
+    for path in sorted(structure_folder.rglob("*.md")):
+        for target in extract_wikilinks(path.read_text(encoding="utf-8")):
+            normalized = _normalize_wikilink_target(target)
+            if normalized:
+                targets.add(normalized)
+    return targets
+
+
+def _normalize_wikilink_target(target: str) -> str:
+    target = target.split("#", 1)[0].strip()
+    if not target:
+        return ""
+    if target.endswith(".md"):
+        target = target[:-3]
+    return PurePosixPath(target).name
 
 
 def source_path(vault: Path, note_path: str) -> Path:
@@ -131,6 +160,7 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
         parent_targets = _load_structure_targets(vault / str(config["structure_notes_folder"]))
     resolver = link_resolver or _file_link_resolver(vault)
     mode = "selected:" + content_hash(json.dumps(sorted(note_paths)))
+    digest = compute_contract_digest()
     rows = []
     for note_path in sorted(note_paths):
         path = source_path(vault, note_path)
@@ -157,12 +187,20 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
             else:
                 checks.append(_check("link_target" if resolved else "unresolved_link", "links", f"Link target resolves: {target}" if resolved else f"Repair the unresolved or ambiguous link: {target}", status="passed" if resolved else "failed"))
         label = re.sub(r"^\d{12,14}\s+", "", path.stem).replace("|", " ").replace("]", "")
-        row = dict(artifact_type="audit_inventory", schema_version="1.0.0", run_id=run_id,
-                   note_path=note_path, note_link=f"[[{PurePosixPath(note_path).with_suffix('')}|{label}]]",
-                   content=text, content_hash=content_hash(text), modified_time=_utc_now(),
-                   doctrine_version=DOCTRINE_VERSION, rubric_version=RUBRIC_VERSION,
-                   prompt_version=MODEL_PROMPT_VERSION, audit_mode=mode, config_snapshot=config,
-                   integrity_checks=checks)
+        row = dict(
+            artifact_type="audit_inventory",
+            schema_version=AUDIT_SCHEMA_VERSION,
+            run_id=run_id,
+            note_path=note_path,
+            note_link=f"[[{PurePosixPath(note_path).with_suffix('')}|{label}]]",
+            content=text,
+            content_hash=content_hash(text),
+            modified_time=_utc_now(),
+            contract_digest=digest,
+            audit_mode=mode,
+            config_snapshot=config,
+            integrity_checks=checks,
+        )
         rows.append(row)
     _anki_checks(rows, anki_client)
     for row in rows:

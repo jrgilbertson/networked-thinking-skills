@@ -13,6 +13,29 @@ PRIORITY_ORDER: tuple[str, ...] = ("P0", "P1", "P2", "P3")
 NO_CHANGE_BUCKET = "no_change"
 BUCKET_ORDER: tuple[str, ...] = PRIORITY_ORDER + (NO_CHANGE_BUCKET,)
 
+DIMENSION_NAMES: tuple[str, ...] = (
+    "structure",
+    "atomicity",
+    "dae_quality",
+    "clarity",
+    "connections",
+    "metadata_card_safety",
+)
+DIMENSION_PENALTIES: dict[str, dict[str, int]] = {
+    "missing_frontmatter": {"structure": 20, "metadata_card_safety": 40},
+    "invalid_dae": {"structure": 35, "dae_quality": 60, "clarity": 20},
+    "definition_too_long": {"structure": 20, "dae_quality": 35, "clarity": 25},
+    "missing_parent": {"connections": 60},
+    "malformed_anki": {"metadata_card_safety": 50, "clarity": 10},
+    "decayed_latex_command": {"metadata_card_safety": 40, "clarity": 30},
+    "multi_note": {"structure": 30, "atomicity": 70, "clarity": 20},
+    "misfiled_reference": {"structure": 30, "atomicity": 40, "dae_quality": 50},
+    "weak_dae": {"dae_quality": 25, "clarity": 15},
+    "dae_sentence_case": {"dae_quality": 15, "clarity": 10},
+    "factual_risk": {"clarity": 20, "metadata_card_safety": 10},
+    "duplicate_overlap": {"atomicity": 25, "clarity": 10, "connections": 10},
+}
+
 
 def canonicalize_findings(findings: Iterable[Mapping[str, object]]) -> set[str]:
     codes: set[str] = set()
@@ -47,6 +70,17 @@ def compute_loss(findings: Iterable[Mapping[str, object]]) -> int:
 
 def compute_final_score(findings: Iterable[Mapping[str, object]]) -> int:
     return max(1, min(100, 100 - compute_loss(findings)))
+
+
+def dimensions_for_findings(findings: Iterable[Mapping[str, object]]) -> dict[str, int]:
+    dimensions = {name: 100 for name in DIMENSION_NAMES}
+    for finding in findings:
+        code = finding.get("code")
+        if not isinstance(code, str):
+            continue
+        for dimension, penalty in DIMENSION_PENALTIES.get(code, {}).items():
+            dimensions[dimension] = max(0, dimensions[dimension] - penalty)
+    return dimensions
 
 
 def bucket_for_score(score: int) -> str | None:

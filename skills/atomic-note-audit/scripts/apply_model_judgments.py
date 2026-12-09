@@ -1,216 +1,83 @@
 from __future__ import annotations
 
 import argparse
-import json
-import sys
 from collections.abc import Iterable
 from copy import deepcopy
+import json
 from pathlib import Path
+import sys
 from typing import Any
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from audit_inventory import _utc_now, content_hash, source_path
 from finding_codes import FINDING_MESSAGES, FINDING_RECOMMENDATION_MODES
-from model_contract import validate_model_judgment, inventory_cache_key
-from audit_inventory import content_hash, source_path
-from audit_engine import _dimensions_for_findings, _utc_now
+from model_contract import inventory_cache_key, validate_model_judgment
 from obsidian_adapter import ObsidianTransportError
 from schema_validation import (
+    AUDIT_SCHEMA_VERSION,
     DIMENSION_KEYS,
-    PRIORITY_COUNT_KEYS,
+    MODEL_REVIEW_STATES,
     ROW_STATUS_COUNT_KEYS,
     ValidationError,
+    _count_priority_field,
+    integrity_coverage,
     validate_audit_row,
     validate_audit_run_pair,
-    validate_run_manifest,
     validate_inventory_row,
-    MODEL_REVIEW_STATES,
-    integrity_coverage,
-    _count_priority_field,
+    validate_run_manifest,
 )
-from scoring import bucket_for_score, canonicalize_findings, compute_clean, compute_final_score
-
-
-DETERMINISTIC_RETAINED_CODES = frozenset(
-    {
-        "missing_frontmatter",
-        "missing_parent",
-        "malformed_anki",
-        "duplicate_overlap",
-        "dae_sentence_case",
-        "decayed_latex_command",
-    }
+from scoring import (
+    bucket_for_score,
+    canonicalize_findings,
+    compute_clean,
+    compute_final_score,
+    dimensions_for_findings,
 )
-
-
-def apply_model_judgments(
-    rows: list[dict[str, Any]],
-    manifest: dict[str, Any],
-    judgments: list[dict[str, Any]],
-    *,
-    allow_missing: bool = False,
-    outputs: dict[str, str] | None = None,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    validate_run_manifest(manifest)
-    for row in rows:
-        validate_audit_row(row, default_scan=True)
-    validate_audit_run_pair(rows, manifest)
-
-    judgment_by_path = _judgment_map(judgments)
-    row_paths = {str(row["note_path"]) for row in rows}
-    extra_paths = sorted(set(judgment_by_path) - row_paths)
-    if extra_paths:
-        raise ValidationError(f"model judgment note_path has no audit row: {extra_paths[0]}")
-
-    for row in rows:
-        note_path = str(row["note_path"])
-        judgment = judgment_by_path.get(note_path)
-        if judgment is not None and judgment["prompt_version"] != row["prompt_version"]:
-            raise ValidationError(
-                f"model judgment prompt_version mismatch for {note_path}: "
-                f"expected {row['prompt_version']}, got {judgment['prompt_version']}"
-            )
-
-    missing_paths = sorted(row_paths - set(judgment_by_path))
-    if missing_paths and not allow_missing:
-        raise ValidationError(
-            f"missing model judgments for {len(missing_paths)} audit rows; first missing: {missing_paths[0]}"
-        )
-
-    merged_rows = [
-        _merge_row(row, judgment_by_path.get(str(row["note_path"])))
-        for row in rows
-    ]
-    merged_manifest = _merged_manifest(manifest, merged_rows, outputs or {})
-
-    for row in merged_rows:
-        validate_audit_row(row, default_scan=True)
-    validate_audit_run_pair(merged_rows, merged_manifest)
-    return sorted(merged_rows, key=lambda row: str(row["note_path"])), merged_manifest
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     try:
-        if args.inventory_jsonl is not None:
-            if args.vault is None:
-                raise ValidationError("--inventory-jsonl requires --vault for source freshness checks")
-            inventory = _read_jsonl(args.inventory_jsonl)
-            judgments = _read_jsonl(args.model_judgments) if args.model_judgments.exists() else []
-            status_path = args.collection_status or args.model_judgments.with_suffix(".status.json")
-            status = _read_json(status_path) if status_path.exists() else None
-            rows, manifest = compose_inventory(inventory, judgments, vault_root=args.vault,
-                collection_status=status, outputs={**_manifest_outputs(args),
-                    "inventory": str(args.inventory_jsonl),
-                    "evidence": str(args.inventory_jsonl.resolve().parent)})
-            _write_jsonl(args.output_jsonl, rows)
-            _write_json(args.output_manifest, manifest)
-            print(f"rows={len(rows)} reviewed={manifest['model_coverage']['reviewed']}")
-            return 0
-        if args.manifest is None:
-            raise ValidationError("historical --audit-jsonl requires --manifest")
-        rows = _read_jsonl(args.audit_jsonl)
-        manifest = _read_json(args.manifest)
-        judgments = _read_jsonl(args.model_judgments)
-        merged_rows, merged_manifest = apply_model_judgments(
-            rows,
-            manifest,
+        inventory = _read_jsonl(args.inventory_jsonl)
+        judgments = _read_jsonl(args.model_judgments) if args.model_judgments.exists() else []
+        status_path = args.collection_status or args.model_judgments.with_suffix(".status.json")
+        status = _read_json(status_path) if status_path.exists() else None
+        rows, manifest = compose_inventory(
+            inventory,
             judgments,
-            allow_missing=args.allow_missing,
-            outputs=_manifest_outputs(args),
+            vault_root=args.vault,
+            collection_status=status,
+            outputs={
+                **_manifest_outputs(args),
+                "inventory": str(args.inventory_jsonl),
+                "evidence": str(args.inventory_jsonl.resolve().parent),
+            },
         )
-        _write_jsonl(args.output_jsonl, merged_rows)
-        _write_json(args.output_manifest, merged_manifest)
+        _write_jsonl(args.output_jsonl, rows)
+        _write_json(args.output_manifest, manifest)
     except (ValidationError, OSError, json.JSONDecodeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    print(f"rows={len(merged_rows)} model_judgments={len(judgments)}")
+    print(f"rows={len(rows)} reviewed={manifest['model_coverage']['reviewed']}")
     return 0
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Apply model judgments to Atomic Note audit rows.")
-    inputs = parser.add_mutually_exclusive_group(required=True)
-    inputs.add_argument("--inventory-jsonl", type=Path, help="Compose a current model-led audit from unscored inventory.")
-    inputs.add_argument("--audit-jsonl", type=Path, help="Historical baseline-row compatibility only.")
-    parser.add_argument("--manifest", type=Path)
-    parser.add_argument("--vault", type=Path)
+    parser = argparse.ArgumentParser(description="Compose model judgments with Atomic Note audit inventory.")
+    parser.add_argument(
+        "--inventory-jsonl",
+        type=Path,
+        required=True,
+        help="Compose a model-led audit from unscored inventory.",
+    )
+    parser.add_argument("--vault", type=Path, required=True)
     parser.add_argument("--collection-status", type=Path)
     parser.add_argument("--model-judgments", type=Path, required=True)
     parser.add_argument("--output-jsonl", type=Path, required=True)
     parser.add_argument("--output-manifest", type=Path, required=True)
-    parser.add_argument(
-        "--allow-missing",
-        action="store_true",
-        help="Allow partial model judgment coverage and mark unmatched rows as pending_model.",
-    )
     return parser.parse_args(argv)
-
-
-def _merge_row(row: dict[str, Any], judgment: dict[str, Any] | None) -> dict[str, Any]:
-    merged = deepcopy(row)
-    if judgment is None:
-        merged["pending_model"] = True
-        score = merged["score"]
-        merged["clean"] = (
-            compute_clean(
-                score,
-                pending_model=True,
-                fact_check_required=bool(merged["fact_check_required"]),
-            )
-            if score is not None
-            else False
-        )
-        return merged
-
-    validate_model_judgment(judgment)
-    findings = _combined_findings(
-        _retained_deterministic_findings(row.get("findings", [])),
-        judgment.get("findings", []),
-    )
-    factual_risk = _has_factual_risk(findings) or bool(judgment["factual_risk"])
-    if factual_risk and not _has_factual_risk(findings):
-        findings = [
-            *findings,
-            {
-                "code": "factual_risk",
-                "message": FINDING_MESSAGES["factual_risk"],
-            },
-        ]
-        findings = _canonical_findings(findings)
-
-    fact_check_required = factual_risk or bool(judgment["fact_check_required"])
-    score = compute_final_score(findings)
-
-    merged.update(
-        {
-            "score": score,
-            "priority": bucket_for_score(score),
-            "clean": compute_clean(
-                score,
-                pending_model=False,
-                fact_check_required=fact_check_required,
-            ),
-            "pending_model": False,
-            "dimensions": _apply_dimension_adjustments(row["dimensions"], judgment["dimension_adjustments"]),
-            "findings": findings,
-            "recommendations": _recommendations_for_findings(findings),
-            "model_judgment": deepcopy(judgment),
-            "cache_status": "miss",
-            "factual_risk": factual_risk,
-            "fact_check_required": fact_check_required,
-        }
-    )
-    if fact_check_required:
-        merged["factual_risk_reason"] = (
-            judgment.get("factual_risk_reason")
-            or row.get("factual_risk_reason")
-            or "Contains factual claims that need verification."
-        )
-    else:
-        merged.pop("factual_risk_reason", None)
-    return merged
 
 
 def _combined_findings(
@@ -225,20 +92,6 @@ def _combined_findings(
             continue
         by_code.setdefault(code, {"code": code, "message": message})
     return _canonical_findings(by_code.values())
-
-
-def _retained_deterministic_findings(findings: Iterable[dict[str, Any]]) -> list[dict[str, str]]:
-    retained: list[dict[str, str]] = []
-    for finding in findings:
-        code = finding.get("code")
-        message = finding.get("message")
-        if (
-            isinstance(code, str)
-            and isinstance(message, str)
-            and code in DETERMINISTIC_RETAINED_CODES
-        ):
-            retained.append({"code": code, "message": message})
-    return retained
 
 
 def _canonical_findings(findings: Iterable[dict[str, str]]) -> list[dict[str, str]]:
@@ -289,33 +142,10 @@ def _judgment_map(judgments: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return mapped
 
 
-def _merged_manifest(
-    manifest: dict[str, Any],
-    rows: list[dict[str, Any]],
-    outputs: dict[str, str],
-) -> dict[str, Any]:
-    merged = deepcopy(manifest)
-    merged["row_status_counts"] = _count_row_statuses(rows)
-    merged["priority_counts"] = _count_priorities(rows)
-    merged["validation_status"] = "passed"
-    merged["outputs"] = outputs
-    merged["errors"] = []
-    validate_run_manifest(merged)
-    return merged
-
-
 def _count_row_statuses(rows: list[dict[str, Any]]) -> dict[str, int]:
     counts = {key: 0 for key in ROW_STATUS_COUNT_KEYS}
     for row in rows:
         counts[str(row["row_status"])] += 1
-    return counts
-
-
-def _count_priorities(rows: list[dict[str, Any]]) -> dict[str, int]:
-    counts = {key: 0 for key in PRIORITY_COUNT_KEYS}
-    for row in rows:
-        key = "no_change" if row["priority"] is None else str(row["priority"])
-        counts[key] += 1
     return counts
 
 
@@ -362,11 +192,16 @@ def _manifest_outputs(args: argparse.Namespace) -> dict[str, str]:
     }
 
 
-
-def compose_inventory(inventory: list[dict[str, Any]], judgments: list[dict[str, Any]], *,
-                      vault_root: Path, collection_status: dict[str, Any] | None = None,
-                      outputs: dict[str, str] | None = None, source_reader: Any = None,
-                      decisions: list[dict[str, str]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def compose_inventory(
+    inventory: list[dict[str, Any]],
+    judgments: list[dict[str, Any]],
+    *,
+    vault_root: Path,
+    collection_status: dict[str, Any] | None = None,
+    outputs: dict[str, str] | None = None,
+    source_reader: Any = None,
+    decisions: list[dict[str, str]] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     for item in inventory:
         validate_inventory_row(item)
     selected = {item["note_path"]: item for item in inventory}
@@ -393,15 +228,23 @@ def compose_inventory(inventory: list[dict[str, Any]], judgments: list[dict[str,
             state = "unavailable"
         if not source_current:
             for check in checks:
-                check.update(status="not_checked", priority=None, message="Source changed or unavailable; refresh inventory to recheck.")
+                check.update(
+                    status="not_checked",
+                    priority=None,
+                    message="Source changed or unavailable; refresh inventory to recheck.",
+                )
         elif judgment is not None:
-            compatible = (judgment["schema_version"] == "3.0.0"
-                and judgment["prompt_version"] == item["prompt_version"]
-                and judgment.get("content_hash") == item["content_hash"]
-                and judgment.get("cache_key") == inventory_cache_key(item,
-                    model_identity=judgment.get("model_identity", "unknown"),
-                    runner_identity=judgment.get("runner_identity", "unknown"))
-                and (judgment.get("model_identity") != "unknown" or judgment.get("run_id") == item["run_id"]))
+            compatible = (
+                judgment["schema_version"] == AUDIT_SCHEMA_VERSION
+                and judgment["contract_digest"] == item["contract_digest"]
+                and judgment["content_hash"] == item["content_hash"]
+                and judgment["cache_key"] == inventory_cache_key(
+                    item,
+                    model_identity=judgment["model_identity"],
+                    runner_identity=judgment["runner_identity"],
+                )
+                and (judgment["model_identity"] != "unknown" or judgment["run_id"] == item["run_id"])
+            )
             state = "reviewed" if compatible else "stale"
         elif status.get("run_id") == item["run_id"]:
             entry = status.get("states", {}).get(item["note_path"], {})
@@ -411,11 +254,17 @@ def compose_inventory(inventory: list[dict[str, Any]], judgments: list[dict[str,
                     state = candidate
         reviewed = state == "reviewed"
         findings = _combined_findings([], judgment["findings"]) if reviewed else []
-        factual = reviewed and bool(judgment["factual_risk"] or judgment["fact_check_required"] or _has_factual_risk(findings))
+        factual = reviewed and bool(
+            judgment["factual_risk"] or judgment["fact_check_required"] or _has_factual_risk(findings)
+        )
         if factual and not _has_factual_risk(findings):
             findings.append({"code": "factual_risk", "message": FINDING_MESSAGES["factual_risk"]})
         score = compute_final_score(findings) if reviewed else None
-        dimensions = _apply_dimension_adjustments(_dimensions_for_findings(findings), judgment["dimension_adjustments"]) if reviewed else None
+        dimensions = (
+            _apply_dimension_adjustments(dimensions_for_findings(findings), judgment["dimension_adjustments"])
+            if reviewed
+            else None
+        )
         quality_priority = bucket_for_score(score) if reviewed else None
         priorities = [c["priority"] for c in checks if c["status"] == "failed"]
         if quality_priority is not None:
@@ -426,9 +275,13 @@ def compose_inventory(inventory: list[dict[str, Any]], judgments: list[dict[str,
             row_status = "error"
         else:
             row_status = "skipped"
-        row = {k: deepcopy(v) for k, v in item.items() if k not in {"artifact_type", "content", "audit_mode", "integrity_checks"}}
+        row = {
+            k: deepcopy(v)
+            for k, v in item.items()
+            if k not in {"artifact_type", "content", "audit_mode", "integrity_checks"}
+        }
         row.update(
-            schema_version="2.0.0",
+            schema_version=AUDIT_SCHEMA_VERSION,
             row_status=row_status,
             review_status=state,
             score=score,
@@ -445,18 +298,31 @@ def compose_inventory(inventory: list[dict[str, Any]], judgments: list[dict[str,
             integrity_checks=checks,
         )
         if factual:
-            row["factual_risk_reason"] = judgment.get("factual_risk_reason") or "Verify the flagged claim against its source."
+            row["factual_risk_reason"] = (
+                judgment.get("factual_risk_reason") or "Verify the flagged claim against its source."
+            )
         validate_audit_row(row, default_scan=True)
         rows.append(row)
     now = _utc_now()
-    manifest = dict(schema_version="2.0.0", run_id=inventory[0]["run_id"] if inventory else "empty",
-        started_at=now, ended_at=now, config_snapshot=inventory[0]["config_snapshot"] if inventory else {},
-        total_notes=len(rows), row_status_counts=_count_row_statuses(rows),
-        priority_counts=_count_priority_field(rows, model_led=True), validation_status="passed",
-        outputs=outputs or {}, errors=list(status.get("errors", [])),
-        model_coverage={state: sum(row["review_status"] == state for row in rows) for state in MODEL_REVIEW_STATES},
-        integrity_coverage=integrity_coverage(rows), audit_mode=inventory[0]["audit_mode"] if inventory else "selected:empty",
-        decisions=decisions or [])
+    manifest = dict(
+        schema_version=AUDIT_SCHEMA_VERSION,
+        run_id=inventory[0]["run_id"] if inventory else "empty",
+        started_at=now,
+        ended_at=now,
+        config_snapshot=inventory[0]["config_snapshot"] if inventory else {},
+        total_notes=len(rows),
+        row_status_counts=_count_row_statuses(rows),
+        priority_counts=_count_priority_field(rows),
+        validation_status="passed",
+        outputs=outputs or {},
+        errors=list(status.get("errors", [])),
+        model_coverage={
+            state: sum(row["review_status"] == state for row in rows) for state in MODEL_REVIEW_STATES
+        },
+        integrity_coverage=integrity_coverage(rows),
+        audit_mode=inventory[0]["audit_mode"] if inventory else "selected:empty",
+        decisions=decisions or [],
+    )
     if any(d["note_path"] not in selected for d in manifest["decisions"]):
         raise ValidationError("recorded decision has no selected inventory note")
     validate_run_manifest(manifest)
