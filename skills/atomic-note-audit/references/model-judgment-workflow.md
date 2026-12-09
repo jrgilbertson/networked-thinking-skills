@@ -54,7 +54,7 @@ Adapters own invocation and capture, while the shared collector owns batching, p
 Malformed batch output can split into smaller retries; launch/nonzero invocation failures do not recursively split.
 
 The model returns findings and evidence, not scores or trusted provenance.
-The collector stamps captured source hash, prompt version, configured model identity, runner identity, run ID and cache key.
+The collector stamps captured source hash, contract digest, configured model identity, runner identity, run ID and cache key.
 A configured identity is not a verified served-model receipt; use `unknown` for Auto or otherwise unidentifiable models.
 Unknown identity permits same-run recovery and disables cross-run cache reuse.
 Known identity and runner configuration must match before reuse.
@@ -83,11 +83,10 @@ The report's Markdown is authoritative. A legacy manifest decision retains its o
 provenance; missing dates or verification do not establish a new completion.
 An optional Base remains a derived view and is not a second default report.
 
-## Versions and historical compatibility
+## Contracts and content digests
 
-Current contracts are inventory 1.0.0, audit row/manifest 2.0.0, stored model judgment 3.0.0 and prompt 2.0.1.
-The existing doctrine and loss table remain unchanged.
-The historical deterministic engine, `--audit-jsonl` compatibility entry points and v1/v2 schemas remain available for old artifacts and callers.
-They are outside the new default workflow and do not justify a new baseline report.
-The `--inventory-jsonl` path rejects scored baseline input with an actionable diagnostic.
-Do not rewrite or delete previous audits.
+Audit JSON artifacts (inventory, audit rows, stored model judgments, and run manifests) share schema version `3.0.0`, while the published Markdown review report uses format `1.0.0`.
+Semantic-contract staleness is tracked automatically via a 64-character SHA-256 `contract_digest` computed lazily from normalized `references/doctrine.md`, normalized `references/audit-rubric.md`, `finding_codes.py` specs, and the rendered model-judgment prompt.
+Editing any of those sources changes `contract_digest` and the `model-judgment:v2:` cache key automatically: stale inventories fail validation at collection time until refreshed, and mismatched judgments are marked `stale` at composition time.
+The `--inventory-jsonl` path rejects scored or legacy input with an actionable diagnostic.
+Do not rewrite or delete previous published audit reports.

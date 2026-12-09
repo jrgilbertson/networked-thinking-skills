@@ -46,16 +46,13 @@ separate from the behavioral eval harness.
 
 ## Versioning
 
-Use SemVer for package and contract versions. Treat these as separate contracts:
+Use standard PEP 621 SemVer in [`pyproject.toml`](../pyproject.toml) (`[project].version`, synced with `.codex-plugin/plugin.json` and `.claude-plugin/plugin.json`) for package releases and install compatibility.
 
-- Package version: release and install compatibility.
-- Schema version: JSON input and output shape.
-- Doctrine version: Networked Thinking note rules.
-- Rubric version: finding-code loss table, bucket bands, and clean-note rules.
-- Prompt version: model-judgment instructions and expected response contract.
+Audit data contracts use two structural version constants and one automatic content digest:
 
-Do not reuse one version bump to imply all contracts changed. Bump only the
-contract that changed, and document why.
+- Audit JSON schema version (`AUDIT_SCHEMA_VERSION = "3.0.0"` in `shared/scripts/schema_validation.py`): shared by `audit-inventory.schema.json`, `audit-row.schema.json`, `model-judgment.schema.json`, and `run-manifest.schema.json`.
+- Published Markdown report format (`FORMAT_VERSION = "1.0.0"` in `shared/scripts/audit_review_report.py`): governs the durable learner-facing report and its hidden ID markers.
+- Semantic contract digest (`compute_contract_digest()` in `shared/scripts/model_contract.py`): a lazy SHA-256 hex digest computed directly from normalized `doctrine.md`, normalized `audit-rubric.md`, `finding_codes.py` specs, and `render_model_judgment_prompt()`. Editing doctrine, rubric, finding codes, or prompt text invalidates cached model judgments automatically with no manual version bump in `pyproject.toml`.
 
 ## Privacy
 
@@ -73,13 +70,11 @@ contract that changed, and document why.
 ## Model-led audit contracts
 
 Model-led audits use unscored inventory as the default review input and publish one recommendation-first Markdown report with report-only recovery, stable item/action identity, visible outcome history, and guarded direct-directory publication (hidden markers are limited to IDs and format information).
-See [`pyproject.toml`](../pyproject.toml) (`[project].version` and `[tool.networked-thinking]`) for the current package, schema, inventory, stored-judgment, report-format, doctrine, rubric, and prompt versions, and [`CHANGELOG.md`](../CHANGELOG.md) for the release history and contract changes behind each bump.
-The historical engine keeps its original schema/prompt labels and compatibility entry points; do not relabel or rewrite stored audits.
+See [`pyproject.toml`](../pyproject.toml) (`[project].version`) for the package release version, `shared/scripts/schema_validation.py` (`AUDIT_SCHEMA_VERSION = "3.0.0"`) for the unified audit JSON schema version, `shared/scripts/audit_review_report.py` (`FORMAT_VERSION = "1.0.0"`) for the Markdown report format version, and [`CHANGELOG.md`](../CHANGELOG.md) for release history.
 
 Canonical runtime changes belong under `shared/`; update the sync manifest when adding files and regenerate the installable skill.
-`test_model_led_install.py` executes the current CLI chain from a copied skill with no repository imports or real provider call.
-`test_model_led_reporting.py` protects the plain Markdown hierarchy, links, coverage and small action queue against synthetic fixtures.
-Use the generated `fixture-model-led-report.md` alongside historical fixtures, which continue to verify old readers.
+`test_model_led_install.py` executes the current CLI chain from a copied skill with no repository imports or real provider call and verifies byte-identical `contract_digest` and `cache_key` parity against `shared/`.
+`test_model_led_reporting.py` protects the plain Markdown hierarchy, links, coverage and small action queue against synthetic fixtures and `tests/golden/fixture-model-led-report.md`.
 
 ## Portable audit package checks
 

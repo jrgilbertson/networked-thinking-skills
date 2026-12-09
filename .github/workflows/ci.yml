@@ -30,9 +30,6 @@ jobs:
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
 
-      - name: Validate fixture JSONL
-        run: python3 -m shared.scripts.validate_jsonl tests/golden/fixture-audit.jsonl
-
       - name: Run repo hygiene checks
         run: python3 -m shared.scripts.check_repo_hygiene
 

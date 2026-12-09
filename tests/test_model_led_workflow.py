@@ -1,12 +1,15 @@
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import shared.scripts.model_contract as model_contract
 from shared.scripts.audit_inventory import inventory_vault
 from shared.scripts.collect_model_judgments import collect_model_judgments, RunnerInvocationError
 from shared.scripts.apply_model_judgments import compose_inventory
-from shared.scripts.schema_validation import ValidationError, validate_audit_run_pair
+from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION, ValidationError, validate_audit_run_pair
 from shared.scripts.obsidian_adapter import ObsidianTransportError
 
 
@@ -181,3 +184,62 @@ class ModelLedWorkflowTest(unittest.TestCase):
                 self.assertEqual({key: entry['status'] for key, entry in status['states'].items()}, expected)
                 _, manifest = compose_inventory(inventory, [], vault_root=root, collection_status=status, source_reader=reader)
                 self.assertEqual(manifest['model_coverage']['pending'], 2)
+
+    def test_doctrine_rubric_and_prompt_edits_invalidate_cache_and_mark_stale(self):
+        repo_refs = Path(__file__).resolve().parents[1] / 'shared' / 'references'
+        with tempfile.TemporaryDirectory() as d:
+            refs_dir = Path(d) / 'references'
+            refs_dir.mkdir()
+            for name in ('doctrine.md', 'audit-rubric.md'):
+                shutil.copy2(repo_refs / name, refs_dir / name)
+
+            with patch.object(model_contract, 'DEFAULT_REFERENCES_DIR', refs_dir):
+                root, inventory1, path, output = self.setup_run(d, 1)
+                runner = SyntheticRunner()
+                self.collect(root, path, output, runner, model_identity='synthetic-model')
+                self.assertEqual(runner.calls, 1)
+                first_judgment = json.loads(output.read_text(encoding='utf-8').splitlines()[0])
+                self.assertEqual(first_judgment['schema_version'], AUDIT_SCHEMA_VERSION)
+                self.assertEqual(first_judgment['contract_digest'], inventory1[0]['contract_digest'])
+                self.assertTrue(first_judgment['cache_key'].startswith('model-judgment:v2:'))
+
+                # Editing doctrine.md invalidates cached judgment on fresh inventory and marks old judgment stale.
+                doctrine_path = refs_dir / 'doctrine.md'
+                doctrine_path.write_text(
+                    doctrine_path.read_text(encoding='utf-8') + '\nRefinement note.\n',
+                    encoding='utf-8',
+                )
+                inventory2 = inventory_vault(root, run_id='synthetic-2')
+                self.assertNotEqual(inventory2[0]['contract_digest'], inventory1[0]['contract_digest'])
+
+                stale_rows, stale_manifest = compose_inventory(inventory2, [first_judgment], vault_root=root)
+                self.assertEqual(stale_rows[0]['review_status'], 'stale')
+                self.assertIsNone(stale_rows[0]['score'])
+                self.assertFalse(stale_rows[0]['clean'])
+                self.assertEqual(stale_manifest['model_coverage']['stale'], 1)
+
+                path.write_text(''.join(json.dumps(row) + '\n' for row in inventory2), encoding='utf-8')
+                self.collect(root, path, output, runner, model_identity='synthetic-model')
+                self.assertEqual(runner.calls, 2)
+
+                # Patching render_model_judgment_prompt also invalidates cached judgments.
+                with patch.object(
+                    model_contract,
+                    'render_model_judgment_prompt',
+                    return_value='Updated prompt wording.\n',
+                ):
+                    inventory3 = inventory_vault(root, run_id='synthetic-3')
+                    self.assertNotEqual(inventory3[0]['contract_digest'], inventory2[0]['contract_digest'])
+                    path.write_text(''.join(json.dumps(row) + '\n' for row in inventory3), encoding='utf-8')
+                    self.collect(root, path, output, runner, model_identity='synthetic-model')
+                    self.assertEqual(runner.calls, 3)
+
+    def test_stale_inventory_contract_digest_fails_before_runner_invocation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, inventory, path, output = self.setup_run(d, 1)
+            inventory[0]['contract_digest'] = '0' * 64
+            path.write_text(json.dumps(inventory[0]) + '\n', encoding='utf-8')
+            runner = SyntheticRunner()
+            with self.assertRaisesRegex(ValidationError, 'contract_digest'):
+                self.collect(root, path, output, runner)
+            self.assertEqual(runner.calls, 0)

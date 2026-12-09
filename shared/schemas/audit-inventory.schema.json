@@ -13,9 +13,7 @@
     "content",
     "content_hash",
     "modified_time",
-    "doctrine_version",
-    "rubric_version",
-    "prompt_version",
+    "contract_digest",
     "audit_mode",
     "config_snapshot",
     "integrity_checks"
@@ -25,7 +23,7 @@
       "const": "audit_inventory"
     },
     "schema_version": {
-      "const": "1.0.0"
+      "const": "3.0.0"
     },
     "run_id": {
       "type": "string",
@@ -44,23 +42,19 @@
     },
     "content_hash": {
       "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
       "pattern": "^[a-f0-9]{64}$"
     },
     "modified_time": {
       "type": "string",
       "minLength": 1
     },
-    "doctrine_version": {
+    "contract_digest": {
       "type": "string",
-      "minLength": 1
-    },
-    "rubric_version": {
-      "type": "string",
-      "minLength": 1
-    },
-    "prompt_version": {
-      "type": "string",
-      "minLength": 1
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[a-f0-9]{64}$"
     },
     "audit_mode": {
       "type": "string",

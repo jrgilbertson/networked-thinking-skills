@@ -3,13 +3,19 @@ from pathlib import Path
 import tomllib
 import unittest
 
-from shared.scripts import audit_engine, audit_review_report, model_contract
+from shared.scripts import audit_review_report, schema_validation
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_MANIFESTS = (
     ROOT / ".codex-plugin/plugin.json",
     ROOT / ".claude-plugin/plugin.json",
+)
+ACTIVE_AUDIT_SCHEMAS = (
+    "shared/schemas/audit-inventory.schema.json",
+    "shared/schemas/audit-row.schema.json",
+    "shared/schemas/model-judgment.schema.json",
+    "shared/schemas/run-manifest.schema.json",
 )
 
 
@@ -41,59 +47,30 @@ class RepoSmokeTest(unittest.TestCase):
                 data = json.loads(path.read_text(encoding="utf-8"))
                 self.assertEqual(data["version"], project_version)
 
-    def test_pyproject_contract_versions_match_runtime_and_schemas(self):
-        tool_versions = _load_pyproject()["tool"]["networked-thinking"]
-        expected_runtime = {
-            "doctrine_version": audit_engine.DOCTRINE_VERSION,
-            "rubric_version": audit_engine.RUBRIC_VERSION,
-            "prompt_version": model_contract.MODEL_PROMPT_VERSION,
-            "model_judgment_schema_version": model_contract.MODEL_JUDGMENT_SCHEMA_VERSION,
-            "report_format_version": audit_review_report.FORMAT_VERSION,
-        }
-        expected_schema_consts = {
-            "schema_version": (
-                "shared/schemas/audit-row.schema.json",
-                "shared/schemas/run-manifest.schema.json",
-            ),
-            "inventory_schema_version": (
-                "shared/schemas/audit-inventory.schema.json",
-            ),
-            "model_judgment_schema_version": (
-                "shared/schemas/model-judgment.schema.json",
-            ),
-        }
+    def test_pyproject_has_no_manual_contract_version_section_and_schemas_match_runtime(self):
+        pyproject = _load_pyproject()
+        self.assertNotIn("networked-thinking", pyproject.get("tool", {}))
+        self.assertEqual(audit_review_report.FORMAT_VERSION, "1.0.0")
 
-        self.assertEqual(
-            set(tool_versions),
-            set(expected_runtime) | set(expected_schema_consts),
-        )
-
-        for key, runtime_version in expected_runtime.items():
-            with self.subTest(contract=key, target="runtime"):
-                self.assertEqual(tool_versions[key], runtime_version)
+        for rel_path in ACTIVE_AUDIT_SCHEMAS:
+            with self.subTest(schema=rel_path):
+                schema = json.loads((ROOT / rel_path).read_text(encoding="utf-8"))
+                self.assertEqual(
+                    schema["properties"]["schema_version"]["const"],
+                    schema_validation.AUDIT_SCHEMA_VERSION,
+                )
 
         workflow_doc = (ROOT / "shared/references/model-judgment-workflow.md").read_text(
             encoding="utf-8"
         )
-        self.assertIn(
-            f"prompt {model_contract.MODEL_PROMPT_VERSION}",
-            workflow_doc,
-        )
-
-        for key, schema_paths in expected_schema_consts.items():
-            for rel_path in schema_paths:
-                with self.subTest(contract=key, schema=rel_path):
-                    schema = json.loads((ROOT / rel_path).read_text(encoding="utf-8"))
-                    self.assertEqual(
-                        tool_versions[key],
-                        schema["properties"]["schema_version"]["const"],
-                    )
+        self.assertIn(schema_validation.AUDIT_SCHEMA_VERSION, workflow_doc)
+        self.assertIn("contract_digest", workflow_doc)
 
     def test_lefthook_runs_required_local_ci_checks(self):
         text = (ROOT / "lefthook.yml").read_text(encoding="utf-8")
 
         self.assertIn("python3 -m unittest discover -s tests", text)
-        self.assertIn("python3 -m shared.scripts.validate_jsonl tests/golden/fixture-audit.jsonl", text)
+        self.assertNotIn("fixture-audit.jsonl", text)
         self.assertIn("python3 -m shared.scripts.sync_skill_artifacts --check", text)
 
     def test_uv_lock_is_ignored_as_local_runner_output(self):

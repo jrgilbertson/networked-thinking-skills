@@ -1,16 +1,16 @@
 import contextlib
 import io
-import json
-import tempfile
 from pathlib import Path
+import re
+import tempfile
 import unittest
 
+from shared.scripts.audit_inventory import inventory_vault
 from shared.scripts.make_fixture_vault import create_fixture_vault, main
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECKED_IN_VAULT = REPO_ROOT / "tests" / "fixtures" / "tiny-vault"
-GOLDEN_AUDIT = REPO_ROOT / "tests" / "golden" / "fixture-audit.jsonl"
 
 TAB_DECAYED_NOTE = "Atomic Notes/202601010111 Tab decayed equation note.md"
 NEWLINE_DECAYED_NOTE = "Atomic Notes/202601010112 Newline decayed equation note.md"
@@ -18,15 +18,15 @@ QUOTED_CONTROL_CHARACTER_NOTE = (
     "Atomic Notes/202601010113 A tab inside a fenced code block or a table cell is "
     "quoted data rather than a command that decayed into it.md"
 )
-
-
-def golden_rows_by_note_path() -> dict[str, dict[str, object]]:
-    rows = [
-        json.loads(line)
-        for line in GOLDEN_AUDIT.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    return {str(row["note_path"]): row for row in rows}
+CLEAN_FIXTURE_NOTES = (
+    "Atomic Notes/202601010101 A clean atomic note explains one durable idea in plain language "
+    "and keeps the claim small enough to test against examples.md",
+    "Atomic Notes/202601010107 Optional Anki cards can reinforce an atomic note when the prompt "
+    "tests the central claim instead of repeating the heading.md",
+    "Atomic Notes/202601010110 A source-backed atomic note keeps one durable idea in DAE form "
+    "and adds optional trailing sections for connections and provenance.md",
+    QUOTED_CONTROL_CHARACTER_NOTE,
+)
 
 
 def relative_markdown_files(root: Path) -> dict[str, str]:
@@ -70,11 +70,6 @@ class FixtureVaultTest(unittest.TestCase):
             self.assertTrue((target / "Atomic Notes").is_dir())
 
     def test_checked_in_vault_matches_the_generator(self):
-        """The goldens are audited from the checked-in copy, not from the generator.
-
-        So a generator edit that never reaches `tests/fixtures/tiny-vault`
-        leaves the committed goldens describing notes no longer in the source.
-        """
         with tempfile.TemporaryDirectory() as tmp:
             generated = create_fixture_vault(Path(tmp) / "tiny-vault")
 
@@ -83,24 +78,39 @@ class FixtureVaultTest(unittest.TestCase):
                 relative_markdown_files(generated),
             )
 
-    def test_golden_reports_decayed_commands_only_where_they_stand_unquoted(self):
-        rows = golden_rows_by_note_path()
+    def test_inventory_reports_decayed_commands_only_where_they_stand_unquoted(self):
+        rows = {row["note_path"]: row for row in inventory_vault(CHECKED_IN_VAULT, run_id="fixture-check")}
 
-        tab_findings = {
-            finding["code"]: finding["message"]
-            for finding in rows[TAB_DECAYED_NOTE]["findings"]
-        }
-        newline_findings = {
-            finding["code"]: finding["message"]
-            for finding in rows[NEWLINE_DECAYED_NOTE]["findings"]
-        }
-        quoted_codes = {
-            finding["code"] for finding in rows[QUOTED_CONTROL_CHARACTER_NOTE]["findings"]
-        }
+        tab_check = next(
+            check for check in rows[TAB_DECAYED_NOTE]["integrity_checks"] if check["code"] == "literal_corruption"
+        )
+        newline_check = next(
+            check for check in rows[NEWLINE_DECAYED_NOTE]["integrity_checks"] if check["code"] == "literal_corruption"
+        )
+        quoted_check = next(
+            check
+            for check in rows[QUOTED_CONTROL_CHARACTER_NOTE]["integrity_checks"]
+            if check["code"] == "literal_corruption"
+        )
 
-        self.assertIn(r"\times", tab_findings["decayed_latex_command"])
-        self.assertIn(r"\neq", newline_findings["decayed_latex_command"])
-        self.assertNotIn("decayed_latex_command", quoted_codes)
+        self.assertEqual(tab_check["status"], "failed")
+        self.assertIn(r"\times", tab_check["message"])
+        self.assertEqual(newline_check["status"], "failed")
+        self.assertIn(r"\neq", newline_check["message"])
+        self.assertEqual(quoted_check["status"], "passed")
+
+    def test_clean_fixture_filenames_match_definition_first_sentences(self):
+        for rel_path in CLEAN_FIXTURE_NOTES:
+            note_path = CHECKED_IN_VAULT / rel_path
+            body = note_path.read_text(encoding="utf-8").split("---", 2)[2].strip()
+            definition = body.partition("\n")[2].strip().split("\n\n", 1)[0]
+            definition_sentence = " ".join(definition.splitlines())
+            rendered_sentence = re.sub(r"\[\[[^|\]]+\|([^\]]+)\]\]", r"\1", definition_sentence)
+            rendered_sentence = re.sub(r"\[\[([^\]]+)\]\]", r"\1", rendered_sentence).removesuffix(".")
+            filename_text = note_path.stem[13:]
+
+            with self.subTest(note_path=rel_path):
+                self.assertEqual(filename_text, rendered_sentence)
 
     def test_fixture_vault_uses_appendix_and_prose_first_inline_linking(self):
         for rel_path, text in relative_markdown_files(CHECKED_IN_VAULT).items():

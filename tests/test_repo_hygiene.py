@@ -181,8 +181,9 @@ class RepoHygieneLiveTest(unittest.TestCase):
             for name, run_cmd in pre_commit_commands.items()
             if re.search(r"(?:^|\s)python3?(?:\s|$)", run_cmd)
         }
-        for required in ("fixture-jsonl", "skill-artifacts", "repo-hygiene"):
+        for required in ("tests", "skill-artifacts", "repo-hygiene", "changelog-fragments"):
             self.assertIn(required, python_commands)
+        self.assertNotIn("fixture-jsonl", pre_commit_commands)
         for name, run_cmd in python_commands.items():
             with self.subTest(command=name):
                 self.assertTrue(

@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": [
     "schema_version",
-    "prompt_version",
+    "contract_digest",
     "note_path",
     "dimension_adjustments",
     "findings",
@@ -25,9 +25,11 @@
       "type": "string",
       "const": "3.0.0"
     },
-    "prompt_version": {
+    "contract_digest": {
       "type": "string",
-      "minLength": 1
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[a-f0-9]{64}$"
     },
     "note_path": {
       "type": "string",

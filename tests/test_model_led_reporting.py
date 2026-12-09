@@ -9,6 +9,7 @@ from pathlib import Path
 from shared.scripts.audit_inventory import inventory_vault
 from shared.scripts.collect_model_judgments import collect_model_judgments
 from shared.scripts.apply_model_judgments import compose_inventory
+from shared.scripts.model_contract import inventory_cache_key
 from shared.scripts.reporting import render_markdown_report
 from shared.scripts.base_generation import render_base
 from shared.scripts.record_audit_outcome import prepare_outcome
@@ -275,3 +276,69 @@ class ModelLedReportingTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual([p.name for p in output.parent.iterdir()], ['Audit.md'])
             self.assertIn(evidence.resolve().as_uri(), output.read_text())
+
+    def test_report_preserves_literal_corruption_and_dae_sentence_case_with_empty_model_findings(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            (root / 'Atomic Notes').mkdir(parents=True)
+            (root / 'Atomic Notes' / 'Decayed equation.md').write_text(
+                '---\ntitle: Decayed equation\n---\n# Decayed equation\n\n'
+                'A product formula uses $a \times b$.\n\n'
+                'Think of multiplying grid rows by columns.\n\n'
+                'For example, compute $2 \times 3 = 6$.\n',
+                encoding='utf-8',
+            )
+            (root / 'Atomic Notes' / 'Lowercase DAE.md').write_text(
+                '---\ntitle: Lowercase DAE\n---\n# Lowercase DAE\n\n'
+                'a lowercase sentence start should still surface.\n\n'
+                'Think of starting a title with a lowercase letter.\n\n'
+                'For example, capitalize the first word of the sentence.\n',
+                encoding='utf-8',
+            )
+            inventory = inventory_vault(
+                root,
+                run_id='integrity-report',
+                parent_targets={'Decayed equation', 'Lowercase DAE'},
+            )
+            judgments = [
+                {
+                    'schema_version': item['schema_version'],
+                    'contract_digest': item['contract_digest'],
+                    'run_id': item['run_id'],
+                    'note_path': item['note_path'],
+                    'content_hash': item['content_hash'],
+                    'cache_key': inventory_cache_key(
+                        item,
+                        model_identity='synthetic-model',
+                        runner_identity='synthetic-runner',
+                    ),
+                    'model_identity': 'synthetic-model',
+                    'runner_identity': 'synthetic-runner',
+                    'dimension_adjustments': {},
+                    'findings': [],
+                    'factual_risk': False,
+                    'factual_risk_reason': None,
+                    'fact_check_required': False,
+                    'evidence': [],
+                }
+                for item in inventory
+            ]
+            rows, manifest = compose_inventory(inventory, judgments, vault_root=root)
+            report = render_markdown_report(rows, manifest)
+            parsed = parse_report(report)
+            by_target = {note_target(item.note): item for item in parsed.items}
+            self.assertEqual(
+                set(by_target),
+                {'Atomic Notes/Decayed equation.md', 'Atomic Notes/Lowercase DAE.md'},
+            )
+            self.assertEqual(by_target['Atomic Notes/Decayed equation.md'].priority, 'P1')
+            self.assertTrue(
+                any(r'\times' in action.text for action in by_target['Atomic Notes/Decayed equation.md'].actions)
+            )
+            self.assertEqual(by_target['Atomic Notes/Lowercase DAE.md'].priority, 'P3')
+            self.assertTrue(
+                any(
+                    'Exact integrity check.' in action.text
+                    for action in by_target['Atomic Notes/Lowercase DAE.md'].actions
+                )
+            )

@@ -8,6 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from shared.scripts.audit_inventory import inventory_vault
+from shared.scripts.collect_model_judgments import CommandRunner, _runner_identity
+from shared.scripts.model_contract import compute_contract_digest, inventory_cache_key
+from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,9 +42,33 @@ for path in re.findall(r'Use this exact `note_path`: `([^`]+)`',prompt):
             captured = [json.loads(line) for line in (evidence / 'inventory.jsonl').read_text().splitlines()]
             self.assertEqual(len(captured), 13)
             self.assertTrue(all('score' not in row for row in captured))
-            run('collect_model_judgments.py', '--runner', 'command', '--command', shlex.join([sys.executable, str(fake)]),
+            expected_digest = compute_contract_digest()
+            repo_inventory = {
+                row['note_path']: row
+                for row in inventory_vault(vault, run_id='synthetic-installed')
+            }
+            for row in captured:
+                self.assertEqual(row['schema_version'], AUDIT_SCHEMA_VERSION)
+                self.assertEqual(row['contract_digest'], expected_digest)
+                self.assertEqual(row['contract_digest'], repo_inventory[row['note_path']]['contract_digest'])
+            command_template = shlex.join([sys.executable, str(fake)])
+            expected_runner_identity = _runner_identity(
+                CommandRunner(vault_root=vault, command_template=command_template, timeout_seconds=900)
+            )
+            run('collect_model_judgments.py', '--runner', 'command', '--command', command_template,
                 '--model-identity', 'synthetic-model', '--vault', vault, '--inventory-jsonl', evidence / 'inventory.jsonl',
                 '--output-jsonl', evidence / 'judgments.jsonl', '--raw-dir', raw)
+            collected = [json.loads(line) for line in (evidence / 'judgments.jsonl').read_text().splitlines()]
+            self.assertEqual(len(collected), 13)
+            for judgment in collected:
+                self.assertEqual(judgment['schema_version'], AUDIT_SCHEMA_VERSION)
+                self.assertEqual(judgment['contract_digest'], expected_digest)
+                expected_key = inventory_cache_key(
+                    repo_inventory[judgment['note_path']],
+                    model_identity='synthetic-model',
+                    runner_identity=expected_runner_identity,
+                )
+                self.assertEqual(judgment['cache_key'], expected_key)
             run('apply_model_judgments.py', '--vault', vault, '--inventory-jsonl', evidence / 'inventory.jsonl',
                 '--model-judgments', evidence / 'judgments.jsonl', '--output-jsonl', evidence / 'results.jsonl',
                 '--output-manifest', evidence / 'manifest.json')

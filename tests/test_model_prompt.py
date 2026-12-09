@@ -67,6 +67,11 @@ class ModelPromptTest(unittest.TestCase):
             prompt,
         )
 
+    def test_prompt_collector_provenance_cites_contract_digest(self):
+        prompt = render_model_judgment_prompt()
+        self.assertIn("contract digest", prompt)
+        self.assertNotIn("prompt version", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

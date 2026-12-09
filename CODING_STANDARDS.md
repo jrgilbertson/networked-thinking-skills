@@ -43,11 +43,12 @@ in `skills/`, and tests in `tests/`.
 
 ## Contracts, Schemas, And Runners
 
-- Treat every version in `pyproject.toml` (`version`, `schema_version`,
-  `doctrine_version`, `rubric_version`, `prompt_version`, `inventory_schema_version`,
-  `model_judgment_schema_version`, `report_format_version`) as an independent SemVer
-  contract; bump only what changed, keep historical readers working, and never rewrite
-  stored audits.
+- Keep package SemVer in `[project].version` in `pyproject.toml`, unified audit JSON
+  schema versioning in `AUDIT_SCHEMA_VERSION = "3.0.0"` (`schema_validation.py`,
+  matched by the four active JSON schemas), and published Markdown report format in
+  `FORMAT_VERSION = "1.0.0"` (`audit_review_report.py`). Track semantic-contract
+  staleness via lazy SHA-256 `compute_contract_digest()` in `model_contract.py`
+  rather than manual version keys in `pyproject.toml`.
 - Validate JSON inputs strictly with `_require_keys` and `_reject_extra_keys`
   (`schema_validation.py`, `model_contract.py`), using `type(value) is int` so booleans
   never pass as integers.

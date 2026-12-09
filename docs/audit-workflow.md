@@ -15,9 +15,7 @@ Unchanged notes are counted rather than listed.
 5. Validate the matching JSONL/manifest and publish the single report.
 
 The installed [model judgment workflow](../shared/references/model-judgment-workflow.md) gives commands, runner options, resume rules and snapshot handling.
-A normal run needs no deterministic semantic scoring pass.
-Use `--inventory-jsonl` for current collection/composition.
-The historical `audit_notes` and `--audit-jsonl` interfaces remain compatibility tools.
+Use `--inventory-jsonl` for model-led collection and composition.
 
 ## Evidence and coverage
 
@@ -77,7 +75,6 @@ Generated publisher JavaScript runs under Node against in-memory app fixtures; N
 
 Coverage includes full and partial review, interrupted/failed collection, malformed batch splitting, stale sources, cache invalidation, held decisions, exact Anki/link failures and optional Base behavior.
 See [the synthetic Markdown report](../tests/golden/fixture-model-led-report.md) for the expected layout.
-Historical fixture outputs remain under `tests/golden/fixture-audit*` to prove old readers still work.
 
 ## Remediation
 

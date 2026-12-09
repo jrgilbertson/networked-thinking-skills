@@ -8,7 +8,7 @@ Shared domain vocabulary for this project — entities, named processes, and sta
 An individual Networked Thinking note that captures one durable concept in a self-contained form while staying connected to the surrounding note network.
 
 ### DAE
-The required explanatory shape for an Atomic Note: Definition, Analogy, and Example content that can be read by a person and checked by deterministic audit rules.
+The required explanatory shape for an Atomic Note: Definition, Analogy, and Example content that can be read by a person, reviewed by model judgment, and checked for literal sentence-case integrity.
 
 Each DAE section is a sentence whose first visible letter is capitalized, including a leading wikilink alias. Mid-sentence aliases stay lowercase. A section that opens with inline math or inline code may keep that token first, a mixed-case first word such as gRPC stays as written, and a first word with no letter to capitalize, such as a numeral or a URL, is exempt.
 
@@ -34,16 +34,16 @@ It holds non-card extras that are not tested on a flashcard—such as caveats, s
 ## Audit And Skill Contracts
 
 ### Doctrine
-The project-specific contract for valid Atomic Note shape, authoring rules, Anki handling, optional Appendix material, and deterministic audit expectations.
+The project-specific contract for valid Atomic Note shape, authoring rules, Anki handling, optional Appendix material, and audit expectations.
 
-### Deterministic Audit
-The historical non-model review path that evaluates Atomic Notes from structural and textual rules. It remains available for historical compatibility; it is not a prerequisite for a new model-led audit.
+### Contract Digest
+A 64-character lowercase SHA-256 hex digest computed lazily from normalized **Doctrine**, normalized rubric guidance, finding-code specs, and the rendered model-judgment prompt. Every **Audit Inventory**, composed audit row, and stored model judgment carries this digest and binds its cache key to it so edits to those texts invalidate cached reviews automatically.
 
 ### Decayed LaTeX Command
-A LaTeX command that reached the vault as the control character its escape sequence decodes to, such as `\times` stored as a tab followed by `imes`. The Obsidian CLI decodes `\t` and `\n` in its `content=` argument, so commands whose names start with `t` or `n` are the ones at risk. Deterministic audit reports these as `decayed_latex_command` and names the command it reconstructs, which is also the repair.
+A LaTeX command that reached the vault as the control character its escape sequence decodes to, such as `\times` stored as a tab followed by `imes`. The Obsidian CLI decodes `\t` and `\n` in its `content=` argument, so commands whose names start with `t` or `n` are the ones at risk. **Exact Integrity Check** capture (`literal_corruption`) names the command it reconstructs, which is also the repair.
 
 ### Model Judgment Runner
-A local agent invocation path for model judgment collection that executes the shared audit prompt and returns validated model judgment objects while the shared collector validates results against the applicable versioned contracts.
+A local agent invocation path for model judgment collection that executes the shared audit prompt and returns validated model judgment objects while the shared collector validates results against schema `3.0.0` and the live **Contract Digest**.
 
 ### Runner Adapter
 The runner-specific boundary that owns prompt handoff, agent command invocation, final response capture, raw logs, and safety flags while leaving batching, parsing, validation, and retry behavior to the shared collector.

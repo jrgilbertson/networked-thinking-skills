@@ -2,15 +2,32 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
+import re
 from typing import Any
 
-from shared.scripts.finding_codes import ALLOWED_FINDING_CODES
-from shared.scripts.schema_validation import DIMENSION_KEYS, ValidationError
+from shared.scripts.finding_codes import (
+    ALLOWED_FINDING_CODES,
+    DAE_COMPONENT_CODES,
+    DAE_COMPONENT_LOSS_CAP,
+    FINDING_CODE_SPECS,
+)
+from shared.scripts.model_prompt import (
+    render_batch_mode_override,
+    render_model_judgment_prompt,
+)
+from shared.scripts.schema_validation import (
+    AUDIT_SCHEMA_VERSION,
+    DIMENSION_KEYS,
+    ValidationError,
+    validate_sha256_hex,
+)
 
 
+PROVENANCE_KEYS = {"content_hash", "cache_key", "model_identity", "runner_identity", "run_id"}
 MODEL_JUDGMENT_REQUIRED = {
     "schema_version",
-    "prompt_version",
+    "contract_digest",
     "note_path",
     "dimension_adjustments",
     "findings",
@@ -18,22 +35,69 @@ MODEL_JUDGMENT_REQUIRED = {
     "factual_risk_reason",
     "fact_check_required",
     "evidence",
-}
-MODEL_JUDGMENT_SCHEMA_VERSION = "3.0.0"
-MODEL_PROMPT_VERSION = "2.0.1"
-PROVENANCE_KEYS = {"content_hash", "cache_key", "model_identity", "runner_identity", "run_id"}
+} | PROVENANCE_KEYS
 FINDING_REQUIRED = {"code", "message"}
 FINDING_ALLOWED = FINDING_REQUIRED | {"evidence"}
 EVIDENCE_KEYS = {"excerpt", "reason"}
 MAX_EVIDENCE_EXCERPT_WORDS = 40
 
+_REPO_SHARED_DIR = "shared"
+_REPO_SHARED_MODULE_RE = re.compile(
+    rf"python3 -m {_REPO_SHARED_DIR}\.scripts\.([A-Za-z_][A-Za-z0-9_]*)"
+)
+DEFAULT_REFERENCES_DIR = Path(__file__).resolve().parents[1] / "references"
+
+
+def _normalize_reference_markdown(text: str) -> str:
+    normalized = text.replace("\r\n", "\n")
+    for source, target in (
+        (f"../../{_REPO_SHARED_DIR}/references", "references"),
+        (f"../{_REPO_SHARED_DIR}/references", "references"),
+        (f"{_REPO_SHARED_DIR}/references", "references"),
+        (f"{_REPO_SHARED_DIR}/scripts", "scripts"),
+        (f"{_REPO_SHARED_DIR}/schemas", "schemas"),
+    ):
+        normalized = normalized.replace(source, target)
+    return _REPO_SHARED_MODULE_RE.sub(r"python3 scripts/\1.py", normalized)
+
+
+def compute_contract_digest(references_dir: Path | None = None) -> str:
+    refs_dir = Path(references_dir) if references_dir is not None else DEFAULT_REFERENCES_DIR
+    doctrine_text = _normalize_reference_markdown(
+        (refs_dir / "doctrine.md").read_text(encoding="utf-8")
+    )
+    rubric_text = _normalize_reference_markdown(
+        (refs_dir / "audit-rubric.md").read_text(encoding="utf-8")
+    )
+    finding_specs = {
+        code: {
+            "loss": spec.loss,
+            "message": spec.message,
+            "recommendation_mode": spec.recommendation_mode,
+        }
+        for code, spec in FINDING_CODE_SPECS.items()
+    }
+    payload = {
+        "audit_rubric_md": rubric_text,
+        "batch_mode_override": render_batch_mode_override().replace("\r\n", "\n"),
+        "dae_component_codes": sorted(DAE_COMPONENT_CODES),
+        "dae_component_loss_cap": DAE_COMPONENT_LOSS_CAP,
+        "doctrine_md": doctrine_text,
+        "finding_code_specs": finding_specs,
+        "model_judgment_prompt": render_model_judgment_prompt().replace("\r\n", "\n"),
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
 
 def inventory_cache_key(row: dict[str, Any], *, model_identity: str, runner_identity: str) -> str:
     return build_cache_key(
-        note_path=row["note_path"], content_hash=row["content_hash"],
-        doctrine_version=row["doctrine_version"], rubric_version=row["rubric_version"],
-        prompt_version=row["prompt_version"], audit_mode=row["audit_mode"],
-        model_identity=model_identity, runner_identity=runner_identity,
+        note_path=row["note_path"],
+        content_hash=row["content_hash"],
+        contract_digest=row["contract_digest"],
+        audit_mode=row["audit_mode"],
+        model_identity=model_identity,
+        runner_identity=runner_identity,
     )
 
 
@@ -41,9 +105,7 @@ def build_cache_key(
     *,
     note_path: str,
     content_hash: str,
-    doctrine_version: str,
-    rubric_version: str,
-    prompt_version: str,
+    contract_digest: str,
     audit_mode: str,
     model_identity: str | None = None,
     runner_identity: str | None = None,
@@ -51,10 +113,8 @@ def build_cache_key(
     payload = {
         "audit_mode": audit_mode,
         "content_hash": content_hash,
-        "doctrine_version": doctrine_version,
+        "contract_digest": contract_digest,
         "note_path": note_path,
-        "prompt_version": prompt_version,
-        "rubric_version": rubric_version,
     }
     if model_identity is not None:
         payload["model_identity"] = model_identity
@@ -62,26 +122,20 @@ def build_cache_key(
         payload["runner_identity"] = runner_identity
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-    return f"model-judgment:v1:{digest}"
+    return f"model-judgment:v2:{digest}"
 
 
 def validate_model_judgment(judgment: dict[str, Any]) -> None:
     if not isinstance(judgment, dict):
         raise ValidationError("model_judgment must be an object")
 
-    version = judgment.get("schema_version")
-    required = MODEL_JUDGMENT_REQUIRED | (PROVENANCE_KEYS if version == "3.0.0" else set())
-    _require_keys(judgment, required, "model_judgment")
-    _reject_extra_keys(judgment, required, "model_judgment")
-    if version not in {"2.0.0", "3.0.0"}:
-        raise ValidationError(
-            "model_judgment.schema_version must be "
-            "2.0.0 (historical) or 3.0.0"
-        )
-    if version == "3.0.0":
-        for key in PROVENANCE_KEYS:
-            _validate_non_empty_string(judgment[key], f"model_judgment.{key}")
-    _validate_non_empty_string(judgment["prompt_version"], "model_judgment.prompt_version")
+    if "schema_version" in judgment and judgment["schema_version"] != AUDIT_SCHEMA_VERSION:
+        raise ValidationError(f"model_judgment.schema_version must be {AUDIT_SCHEMA_VERSION}")
+    _require_keys(judgment, MODEL_JUDGMENT_REQUIRED, "model_judgment")
+    _reject_extra_keys(judgment, MODEL_JUDGMENT_REQUIRED, "model_judgment")
+    for key in PROVENANCE_KEYS:
+        _validate_non_empty_string(judgment[key], f"model_judgment.{key}")
+    validate_sha256_hex(judgment["contract_digest"], "model_judgment.contract_digest")
     _validate_non_empty_string(judgment["note_path"], "model_judgment.note_path")
     _validate_dimension_adjustments(judgment["dimension_adjustments"])
     _validate_findings(judgment["findings"])

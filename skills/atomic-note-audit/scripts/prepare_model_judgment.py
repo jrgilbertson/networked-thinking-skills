@@ -3,8 +3,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import sys
 from pathlib import Path
+import sys
 from typing import Any
 
 if __package__ in (None, ""):
@@ -12,7 +12,7 @@ if __package__ in (None, ""):
 
 from audit_inventory import source_path
 from model_prompt import render_model_judgment_prompt
-from schema_validation import ValidationError, validate_audit_row, validate_inventory_row
+from schema_validation import ValidationError, validate_inventory_row
 
 
 def render_model_judgment_request(vault_root: Path, note_path: str) -> str:
@@ -38,27 +38,24 @@ def render_model_judgment_request(vault_root: Path, note_path: str) -> str:
     )
 
 
-def prepare_collector_input(audit_jsonl: Path, note_path: str) -> str:
+def prepare_collector_input(inventory_jsonl: Path, note_path: str) -> str:
     selected: dict[str, Any] | None = None
-    for line_number, line in enumerate(audit_jsonl.read_text(encoding="utf-8").splitlines(), 1):
+    for line_number, line in enumerate(inventory_jsonl.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
         row = json.loads(line)
         try:
-            if row.get("artifact_type") == "audit_inventory":
-                validate_inventory_row(row)
-            else:
-                validate_audit_row(row, default_scan=True)
+            validate_inventory_row(row)
         except ValidationError as exc:
-            raise ValidationError(f"audit row line {line_number}: {exc}") from exc
+            raise ValidationError(f"inventory row line {line_number}: {exc}") from exc
         if row["note_path"] != note_path:
             continue
         if selected is not None:
-            raise ValidationError(f"duplicate audit row note_path: {note_path}")
+            raise ValidationError(f"duplicate inventory row note_path: {note_path}")
         selected = row
 
     if selected is None:
-        raise ValidationError(f"audit row not found for note_path: {note_path}")
+        raise ValidationError(f"inventory row not found for note_path: {note_path}")
     return json.dumps(selected, sort_keys=True) + "\n"
 
 
@@ -67,14 +64,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         _resolve_note_path(args.vault.resolve(), args.note_path)
         if args.collector_input:
-            if args.audit_jsonl is None:
-                raise ValidationError("--collector-input requires --audit-jsonl")
-            collector_input = prepare_collector_input(args.audit_jsonl, args.note_path)
+            if args.inventory_jsonl is None:
+                raise ValidationError("--collector-input requires --inventory-jsonl")
+            collector_input = prepare_collector_input(args.inventory_jsonl, args.note_path)
             args.collector_input.parent.mkdir(parents=True, exist_ok=True)
             args.collector_input.write_text(collector_input, encoding="utf-8")
             print(str(args.collector_input))
-        elif args.audit_jsonl is not None:
-            raise ValidationError("--audit-jsonl requires --collector-input")
+        elif args.inventory_jsonl is not None:
+            raise ValidationError("--inventory-jsonl requires --collector-input")
         else:
             request = render_model_judgment_request(args.vault, args.note_path)
             if args.output:
@@ -104,12 +101,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     outputs.add_argument(
         "--collector-input",
         type=Path,
-        help="Write the note's validated audit row as collector input JSONL.",
+        help="Write the note's validated inventory row as collector input JSONL.",
     )
     parser.add_argument(
-        "--inventory-jsonl", "--audit-jsonl", dest="audit_jsonl",
+        "--inventory-jsonl",
         type=Path,
-        help="Unscored inventory JSONL; --audit-jsonl remains a historical input alias.",
+        help="Unscored inventory JSONL produced by audit_inventory.",
     )
     return parser.parse_args(argv)
 

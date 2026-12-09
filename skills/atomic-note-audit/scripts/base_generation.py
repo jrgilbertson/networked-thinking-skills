@@ -15,6 +15,7 @@ VIEW_ORDER = (
     "Multi-Note Split Candidates",
     "Missing Parent Candidates",
     "Duplicate Or Overlap Candidates",
+    "Unreviewed",
 )
 
 
@@ -27,13 +28,20 @@ def render_base(jsonl_path: str) -> str:
         "P1 High Impact": [row for row in rows if row.get("priority") == "P1"],
         "P2 Improvements": [row for row in rows if row.get("priority") == "P2"],
         "P3 Polish": [row for row in rows if row.get("priority") == "P3"],
-        "No Changes": [row for row in rows if row.get("priority") is None and (row.get("schema_version") != "2.0.0" or row.get("review_status") == "reviewed" and row.get("clean") is True)],
+        "No Changes": [
+            row
+            for row in rows
+            if row.get("priority") is None
+            and row.get("review_status") == "reviewed"
+            and row.get("clean") is True
+        ],
         "Factual Risk": [row for row in rows if _is_factual_risk(row)],
         "Multi-Note Split Candidates": [row for row in rows if _has_finding(row, "multi_note")],
         "Missing Parent Candidates": [row for row in rows if _has_finding(row, "missing_parent")],
         "Duplicate Or Overlap Candidates": [
             row for row in rows if _has_finding(row, "duplicate_overlap")
         ],
+        "Unreviewed": [row for row in rows if row.get("review_status") != "reviewed"],
     }
 
     lines = [
@@ -47,11 +55,7 @@ def render_base(jsonl_path: str) -> str:
         '    displayName: "Note Path"',
         "views:",
     ]
-    order = list(VIEW_ORDER)
-    if any(row.get("schema_version") == "2.0.0" for row in rows):
-        order.append("Unreviewed")
-        view_rows["Unreviewed"] = [row for row in rows if row.get("review_status") != "reviewed"]
-    for view_name in order:
+    for view_name in VIEW_ORDER:
         lines.extend(_view_lines(view_name, view_rows[view_name]))
     return "\n".join(lines) + "\n"
 
