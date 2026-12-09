@@ -25,7 +25,86 @@ def render_markdown_report(
     *,
     existing_report: str | None = None,
 ) -> str:
-    return _render_model_led_report(list(rows), manifest, existing_report=existing_report)
+    sorted_rows = sorted(list(rows), key=_row_sort_key)
+    coverage = manifest["model_coverage"]
+    total = manifest["total_notes"]
+    unfinished = total - coverage["reviewed"]
+    queue = [row for row in sorted_rows if row.get("priority") in PRIORITY_ORDER or row["review_status"] != "reviewed"]
+    unchanged = sum(
+        row["review_status"] == "reviewed" and row["clean"] and row["priority"] is None
+        for row in sorted_rows
+    )
+    counts = {p: sum((row["priority"] or "P3") == p for row in queue) for p in PRIORITY_ORDER}
+    if queue:
+        first = next(p for p in PRIORITY_ORDER if counts[p])
+        first_actions = []
+        for row in queue:
+            if (row["priority"] or "P3") == first:
+                advice = [entry for action in _model_led_actions(row) if (entry := _action_advice(action)) is not None]
+                first_actions.extend(text for _, text in sorted(advice, key=lambda entry: entry[0]))
+        actions = list(dict.fromkeys(first_actions))
+        recommendation = " ".join(actions[:2])
+        recommendation += " Review related concepts together, with priority ordered within each group. Address urgent integrity failures first."
+        if unfinished:
+            recommendation += f" Finish model review for {unfinished} notes before treating this audit as complete."
+    elif unfinished:
+        recommendation = f"Finish model review for {unfinished} notes before drawing a conclusion."
+    else:
+        recommendation = "No actions were identified in the completed review and checks."
+    lines = [
+        "# Atomic note audit",
+        "",
+        "## Recommendation",
+        "",
+        recommendation,
+        "",
+        "## Coverage",
+        "",
+        f"At audit capture: {coverage['reviewed']} / {total} model-reviewed. {len(queue)} notes flagged; {unchanged} need no changes.",
+    ]
+    states = [f"{coverage[s]} {s}" for s in ("pending", "failed", "unavailable", "stale") if coverage[s]]
+    if states:
+        lines.append("Unfinished: " + "; ".join(states) + ".")
+    pending_facts = sum(bool(row["fact_check_required"]) for row in sorted_rows)
+    if pending_facts:
+        lines.append(f"Fact-checks pending: {pending_facts}; model review does not verify those claims.")
+    anki = manifest["integrity_coverage"].get("anki", {})
+    checked = anki.get("passed", 0) + anki.get("failed", 0)
+    lines.append(f"Anki: {checked} / {total} checked; {anki.get('not_checked', total)} not checked.")
+    coverage_lines = lines[lines.index("## Coverage") + 2:]
+    evidence = manifest.get("outputs", {}).get("evidence")
+    suffix = "\n"
+    if evidence:
+        path = Path(str(evidence))
+        link = path.resolve().as_uri() if path.is_absolute() else path.as_posix().replace(" ", "%20")
+        suffix += f"[Supporting evidence](<{link}>) (optional temporary artifacts)\n"
+    if existing_report is None:
+        report = new_report(str(manifest["run_id"]), str(manifest["audit_mode"]), "\n".join(lines), suffix=suffix)
+    else:
+        report = parse_report(existing_report, run_id=str(manifest["run_id"]), scope=str(manifest["audit_mode"]))
+        report.prefix = _refresh_recommendation(report, recommendation)
+        report.prefix = _refresh_coverage(report.prefix, coverage_lines)
+    for row in queue:
+        actions = [
+            (identity(str(row.get("content_hash", "unknown")) + "\0" + action), action)
+            for action in _model_led_actions(row)
+        ]
+        add_item(report, str(row["note_path"]), str(row["priority"] or "P3"), actions)
+    for decision in manifest.get("decisions", []):
+        row = next(r for r in sorted_rows if r["note_path"] == decision["note_path"])
+        action_id = "legacy-" + identity(str(decision))
+        item = add_item(
+            report,
+            str(row["note_path"]),
+            str(row["priority"] or "P3"),
+            [(action_id, "Prior recorded decision; original action scope unknown.")],
+        )
+        event_id = "legacy-" + identity(str(decision))
+        if not any(o.id == event_id for o in item.outcomes):
+            label = "Held" if decision["status"] == "held" else "Reported completed"
+            text = f"**{label} — date and verification unknown** Source: audit manifest. {_report_text(decision['message'])}"
+            item.outcomes.append(ReviewOutcome(event_id, action_id, table_safe(text)))
+    return render_report(report, include_summary=True)
 
 
 def _row_sort_key(row: dict[str, object]) -> tuple[int, int, str]:
@@ -102,91 +181,6 @@ def _action_advice(action: str) -> tuple[int, str] | None:
 
 def _report_text(value: object) -> str:
     return str(value).strip().replace("<!--", "&lt;!--").replace("-->", "--&gt;")
-
-
-def _render_model_led_report(
-    rows: list[dict[str, object]],
-    manifest: dict[str, object],
-    *,
-    existing_report: str | None = None,
-) -> str:
-    rows = sorted(rows, key=_row_sort_key)
-    coverage = manifest["model_coverage"]
-    total = manifest["total_notes"]
-    unfinished = total - coverage["reviewed"]
-    queue = [row for row in rows if row.get("priority") in PRIORITY_ORDER or row["review_status"] != "reviewed"]
-    unchanged = sum(row["review_status"] == "reviewed" and row["clean"] and row["priority"] is None for row in rows)
-    counts = {p: sum((row["priority"] or "P3") == p for row in queue) for p in PRIORITY_ORDER}
-    if queue:
-        first = next(p for p in PRIORITY_ORDER if counts[p])
-        first_actions = []
-        for row in queue:
-            if (row["priority"] or "P3") == first:
-                advice = [entry for action in _model_led_actions(row) if (entry := _action_advice(action)) is not None]
-                first_actions.extend(text for _, text in sorted(advice, key=lambda entry: entry[0]))
-        actions = list(dict.fromkeys(first_actions))
-        recommendation = " ".join(actions[:2])
-        recommendation += " Review related concepts together, with priority ordered within each group. Address urgent integrity failures first."
-        if unfinished:
-            recommendation += f" Finish model review for {unfinished} notes before treating this audit as complete."
-    elif unfinished:
-        recommendation = f"Finish model review for {unfinished} notes before drawing a conclusion."
-    else:
-        recommendation = "No actions were identified in the completed review and checks."
-    lines = [
-        "# Atomic note audit",
-        "",
-        "## Recommendation",
-        "",
-        recommendation,
-        "",
-        "## Coverage",
-        "",
-        f"At audit capture: {coverage['reviewed']} / {total} model-reviewed. {len(queue)} notes flagged; {unchanged} need no changes.",
-    ]
-    states = [f"{coverage[s]} {s}" for s in ("pending", "failed", "unavailable", "stale") if coverage[s]]
-    if states:
-        lines.append("Unfinished: " + "; ".join(states) + ".")
-    pending_facts = sum(bool(row["fact_check_required"]) for row in rows)
-    if pending_facts:
-        lines.append(f"Fact-checks pending: {pending_facts}; model review does not verify those claims.")
-    anki = manifest["integrity_coverage"].get("anki", {})
-    checked = anki.get("passed", 0) + anki.get("failed", 0)
-    lines.append(f"Anki: {checked} / {total} checked; {anki.get('not_checked', total)} not checked.")
-    coverage_lines = lines[lines.index("## Coverage") + 2:]
-    evidence = manifest.get("outputs", {}).get("evidence")
-    suffix = "\n"
-    if evidence:
-        path = Path(str(evidence))
-        link = path.resolve().as_uri() if path.is_absolute() else path.as_posix().replace(" ", "%20")
-        suffix += f"[Supporting evidence](<{link}>) (optional temporary artifacts)\n"
-    if existing_report is None:
-        report = new_report(str(manifest["run_id"]), str(manifest["audit_mode"]), "\n".join(lines), suffix=suffix)
-    else:
-        report = parse_report(existing_report, run_id=str(manifest["run_id"]), scope=str(manifest["audit_mode"]))
-        report.prefix = _refresh_recommendation(report, recommendation)
-        report.prefix = _refresh_coverage(report.prefix, coverage_lines)
-    for row in queue:
-        actions = [
-            (identity(str(row.get("content_hash", "unknown")) + "\0" + action), action)
-            for action in _model_led_actions(row)
-        ]
-        add_item(report, str(row["note_path"]), str(row["priority"] or "P3"), actions)
-    for decision in manifest.get("decisions", []):
-        row = next(r for r in rows if r["note_path"] == decision["note_path"])
-        action_id = "legacy-" + identity(str(decision))
-        item = add_item(
-            report,
-            str(row["note_path"]),
-            str(row["priority"] or "P3"),
-            [(action_id, "Prior recorded decision; original action scope unknown.")],
-        )
-        event_id = "legacy-" + identity(str(decision))
-        if not any(o.id == event_id for o in item.outcomes):
-            label = "Held" if decision["status"] == "held" else "Reported completed"
-            text = f"**{label} — date and verification unknown** Source: audit manifest. {_report_text(decision['message'])}"
-            item.outcomes.append(ReviewOutcome(event_id, action_id, table_safe(text)))
-    return render_report(report, include_summary=True)
 
 
 def _refresh_recommendation(report: ReviewReport, recommendation: str) -> str:

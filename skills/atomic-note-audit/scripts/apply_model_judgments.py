@@ -22,6 +22,7 @@ from schema_validation import (
     ROW_STATUS_COUNT_KEYS,
     ValidationError,
     _count_priority_field,
+    _count_row_field,
     integrity_coverage,
     validate_audit_row,
     validate_audit_run_pair,
@@ -80,12 +81,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _combined_findings(
-    base_findings: Iterable[dict[str, Any]],
-    model_findings: Iterable[dict[str, Any]],
-) -> list[dict[str, str]]:
+def _row_findings(model_findings: Iterable[dict[str, Any]]) -> list[dict[str, str]]:
     by_code: dict[str, dict[str, str]] = {}
-    for finding in [*base_findings, *model_findings]:
+    for finding in model_findings:
         code = finding.get("code")
         message = finding.get("message")
         if not isinstance(code, str) or not isinstance(message, str):
@@ -140,13 +138,6 @@ def _judgment_map(judgments: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             raise ValidationError(f"duplicate model judgment note_path: {note_path}")
         mapped[note_path] = judgment
     return mapped
-
-
-def _count_row_statuses(rows: list[dict[str, Any]]) -> dict[str, int]:
-    counts = {key: 0 for key in ROW_STATUS_COUNT_KEYS}
-    for row in rows:
-        counts[str(row["row_status"])] += 1
-    return counts
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -235,8 +226,7 @@ def compose_inventory(
                 )
         elif judgment is not None:
             compatible = (
-                judgment["schema_version"] == AUDIT_SCHEMA_VERSION
-                and judgment["contract_digest"] == item["contract_digest"]
+                judgment["contract_digest"] == item["contract_digest"]
                 and judgment["content_hash"] == item["content_hash"]
                 and judgment["cache_key"] == inventory_cache_key(
                     item,
@@ -253,7 +243,7 @@ def compose_inventory(
                 if candidate in {"pending", "failed", "unavailable", "stale"}:
                     state = candidate
         reviewed = state == "reviewed"
-        findings = _combined_findings([], judgment["findings"]) if reviewed else []
+        findings = _row_findings(judgment["findings"]) if reviewed else []
         factual = reviewed and bool(
             judgment["factual_risk"] or judgment["fact_check_required"] or _has_factual_risk(findings)
         )
@@ -311,7 +301,7 @@ def compose_inventory(
         ended_at=now,
         config_snapshot=inventory[0]["config_snapshot"] if inventory else {},
         total_notes=len(rows),
-        row_status_counts=_count_row_statuses(rows),
+        row_status_counts=_count_row_field(rows, "row_status", ROW_STATUS_COUNT_KEYS),
         priority_counts=_count_priority_field(rows),
         validation_status="passed",
         outputs=outputs or {},

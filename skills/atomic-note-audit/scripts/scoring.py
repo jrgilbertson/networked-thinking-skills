@@ -8,19 +8,13 @@ from finding_codes import (
     DAE_COMPONENT_LOSS_CAP,
     FINDING_LOSSES,
 )
+from schema_validation import DIMENSION_KEYS
 
 PRIORITY_ORDER: tuple[str, ...] = ("P0", "P1", "P2", "P3")
 NO_CHANGE_BUCKET = "no_change"
 BUCKET_ORDER: tuple[str, ...] = PRIORITY_ORDER + (NO_CHANGE_BUCKET,)
 
-DIMENSION_NAMES: tuple[str, ...] = (
-    "structure",
-    "atomicity",
-    "dae_quality",
-    "clarity",
-    "connections",
-    "metadata_card_safety",
-)
+DIMENSION_NAMES: tuple[str, ...] = DIMENSION_KEYS
 DIMENSION_PENALTIES: dict[str, dict[str, int]] = {
     "missing_frontmatter": {"structure": 20, "metadata_card_safety": 40},
     "invalid_dae": {"structure": 35, "dae_quality": 60, "clarity": 20},

@@ -149,18 +149,102 @@ def collect_model_judgments(
     model_identity: str | None = None,
     source_reader: Any = None,
 ) -> int:
-    return _collect_inventory(
-        vault_root=vault_root,
-        inventory_jsonl=inventory_jsonl,
-        output_jsonl=output_jsonl,
-        raw_dir=raw_dir,
-        max_notes=max_notes,
-        max_chars=max_chars,
-        limit=limit,
-        runner=runner,
-        model_identity=model_identity,
-        source_reader=source_reader,
-    )
+    vault = vault_root.resolve()
+    rows = _read_jsonl(inventory_jsonl)
+    if not inventory_jsonl.is_file():
+        raise ValidationError("inventory file does not exist")
+    expected_digest = compute_contract_digest()
+    for row in rows:
+        validate_inventory_row(row)
+        if row["contract_digest"] != expected_digest:
+            raise ValidationError("inventory contract_digest mismatch; refresh inventory")
+    selected = {row["note_path"]: row for row in rows}
+    if len(selected) != len(rows):
+        raise ValidationError("duplicate inventory note_path")
+    if len({(row["run_id"], row["audit_mode"]) for row in rows}) > 1:
+        raise ValidationError("inventory scope and run identity must agree")
+    if limit is not None and limit < 0:
+        raise ValidationError("limit must be non-negative")
+    model = model_identity or (runner.model if isinstance(runner, CodexRunner) else "unknown")
+    if model.strip().casefold() in {"auto", "default", "unknown"}:
+        model = "unknown"
+    identity = _runner_identity(runner)
+    output_jsonl.parent.mkdir(parents=True, exist_ok=True)
+    raw_dir = raw_dir.resolve()
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    states = {row["note_path"]: {"status": "pending", "content_hash": row["content_hash"]} for row in rows}
+    active = rows
+    errors = []
+    accepted = []
+    try:
+        for row in rows:
+            active = [row]
+            _verified_inventory_content(vault, {**row, "_source_reader": source_reader})
+            row["_source_reader"] = source_reader
+            row["_provenance"] = dict(
+                run_id=row["run_id"],
+                content_hash=row["content_hash"],
+                model_identity=model,
+                runner_identity=identity,
+                cache_key=inventory_cache_key(row, model_identity=model, runner_identity=identity),
+            )
+        active = rows
+        seen = set()
+        for judgment in _read_jsonl(output_jsonl):
+            validate_model_judgment(judgment)
+            path = judgment["note_path"]
+            if path not in selected or path in seen:
+                raise ValidationError(f"duplicate or out-of-scope existing judgment: {path}")
+            seen.add(path)
+            row = selected[path]
+            matches = (
+                judgment["contract_digest"] == row["contract_digest"]
+                and judgment["content_hash"] == row["content_hash"]
+                and judgment["model_identity"] == model
+                and judgment["runner_identity"] == identity
+                and judgment["cache_key"] == row["_provenance"]["cache_key"]
+                and (model != "unknown" or judgment["run_id"] == row["run_id"])
+            )
+            if matches:
+                accepted.append(judgment)
+                states[path]["status"] = "reviewed"
+        output_jsonl.write_text("".join(json.dumps(j, sort_keys=True) + "\n" for j in accepted), encoding="utf-8")
+        work_rows = rows if limit is None else rows[:limit]
+        remaining = [row for row in work_rows if states[row["note_path"]]["status"] != "reviewed"]
+        for index, batch_rows in enumerate(_make_batches(remaining, max_notes=max_notes, max_chars=max_chars), 1):
+            active = batch_rows
+            _run_batch_with_split(
+                Batch(index, batch_rows),
+                vault_root=vault,
+                output_jsonl=output_jsonl,
+                raw_dir=raw_dir,
+                runner=runner,
+                states=states,
+            )
+        return sum(states[row["note_path"]]["status"] == "reviewed" for row in work_rows)
+    except (ValidationError, SourceChangedError, SourceUnavailableError, OSError, RunnerInvocationError, subprocess.TimeoutExpired) as exc:
+        if isinstance(exc, SourceChangedError):
+            state = "stale"
+        elif isinstance(exc, (FileNotFoundError, SourceUnavailableError)) or "failed to start" in str(exc):
+            state = "unavailable"
+        else:
+            state = "failed"
+        for row in active:
+            if states[row["note_path"]]["status"] != "reviewed":
+                states[row["note_path"]]["status"] = state
+        errors.append(str(exc))
+        raise
+    finally:
+        status = dict(
+            schema_version="1.0.0",
+            run_id=rows[0]["run_id"] if rows else "empty",
+            states=states,
+            errors=errors,
+        )
+        output_jsonl.with_suffix(".status.json").write_text(
+            json.dumps(status, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -296,6 +380,7 @@ def _run_batch_with_split(
     output_jsonl: Path,
     raw_dir: Path,
     runner: AgentRunner,
+    states: dict[str, dict[str, str]],
 ) -> None:
     try:
         judgments = _run_batch(batch, vault_root=vault_root, raw_dir=raw_dir, runner=runner)
@@ -313,6 +398,7 @@ def _run_batch_with_split(
             output_jsonl=output_jsonl,
             raw_dir=raw_dir,
             runner=runner,
+            states=states,
         )
         _run_batch_with_split(
             Batch(batch.index * 1000 + 2, batch.rows[midpoint:]),
@@ -320,12 +406,16 @@ def _run_batch_with_split(
             output_jsonl=output_jsonl,
             raw_dir=raw_dir,
             runner=runner,
+            states=states,
         )
         return
 
     _append_jsonl(output_jsonl, judgments)
+    for judgment in judgments:
+        states[judgment["note_path"]]["status"] = "reviewed"
+    completed = sum(entry["status"] == "reviewed" for entry in states.values())
     print(
-        f"batch={batch.index} size={len(batch.rows)} wrote={len(judgments)} completed={len(_read_jsonl(output_jsonl))}",
+        f"batch={batch.index} size={len(batch.rows)} wrote={len(judgments)} completed={completed}",
         flush=True,
     )
 
@@ -525,111 +615,6 @@ def _runner_identity(runner: AgentRunner) -> str:
     elif isinstance(runner, CodexRunner):
         identity += ":" + content_hash(json.dumps([runner.codex_bin, runner.sandbox, runner.ignore_user_config]))
     return identity
-
-
-def _collect_inventory(*, vault_root: Path, inventory_jsonl: Path, output_jsonl: Path,
-                       raw_dir: Path, max_notes: int, max_chars: int, limit: int | None,
-                       runner: AgentRunner, model_identity: str | None, source_reader: Any) -> int:
-    vault = vault_root.resolve()
-    rows = _read_jsonl(inventory_jsonl)
-    if not inventory_jsonl.is_file():
-        raise ValidationError("inventory file does not exist")
-    expected_digest = compute_contract_digest()
-    for row in rows:
-        validate_inventory_row(row)
-        if row["contract_digest"] != expected_digest:
-            raise ValidationError("inventory contract_digest mismatch; refresh inventory")
-    selected = {row["note_path"]: row for row in rows}
-    if len(selected) != len(rows):
-        raise ValidationError("duplicate inventory note_path")
-    if len({(row["run_id"], row["audit_mode"]) for row in rows}) > 1:
-        raise ValidationError("inventory scope and run identity must agree")
-    if limit is not None and limit < 0:
-        raise ValidationError("limit must be non-negative")
-    model = model_identity or (runner.model if isinstance(runner, CodexRunner) else "unknown")
-    if model.strip().casefold() in {"auto", "default", "unknown"}:
-        model = "unknown"
-    identity = _runner_identity(runner)
-    output_jsonl.parent.mkdir(parents=True, exist_ok=True)
-    raw_dir = raw_dir.resolve()
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    states = {row["note_path"]: {"status": "pending", "content_hash": row["content_hash"]} for row in rows}
-    active = rows
-    errors = []
-    accepted = []
-    try:
-        for row in rows:
-            active = [row]
-            _verified_inventory_content(vault, {**row, "_source_reader": source_reader})
-            row["_source_reader"] = source_reader
-            row["_provenance"] = dict(
-                run_id=row["run_id"],
-                content_hash=row["content_hash"],
-                model_identity=model,
-                runner_identity=identity,
-                cache_key=inventory_cache_key(row, model_identity=model, runner_identity=identity),
-            )
-        active = rows
-        seen = set()
-        for judgment in _read_jsonl(output_jsonl):
-            validate_model_judgment(judgment)
-            path = judgment["note_path"]
-            if path not in selected or path in seen:
-                raise ValidationError(f"duplicate or out-of-scope existing judgment: {path}")
-            seen.add(path)
-            row = selected[path]
-            matches = (
-                judgment["schema_version"] == AUDIT_SCHEMA_VERSION
-                and judgment["contract_digest"] == row["contract_digest"]
-                and judgment["content_hash"] == row["content_hash"]
-                and judgment["model_identity"] == model
-                and judgment["runner_identity"] == identity
-                and judgment["cache_key"] == row["_provenance"]["cache_key"]
-                and (model != "unknown" or judgment["run_id"] == row["run_id"])
-            )
-            if matches:
-                accepted.append(judgment)
-                states[path]["status"] = "reviewed"
-        output_jsonl.write_text("".join(json.dumps(j, sort_keys=True) + "\n" for j in accepted), encoding="utf-8")
-        work_rows = rows if limit is None else rows[:limit]
-        remaining = [row for row in work_rows if states[row["note_path"]]["status"] != "reviewed"]
-        for index, batch_rows in enumerate(_make_batches(remaining, max_notes=max_notes, max_chars=max_chars), 1):
-            active = batch_rows
-            try:
-                _run_batch_with_split(
-                    Batch(index, batch_rows),
-                    vault_root=vault,
-                    output_jsonl=output_jsonl,
-                    raw_dir=raw_dir,
-                    runner=runner,
-                )
-            finally:
-                for j in _read_jsonl(output_jsonl):
-                    states[j["note_path"]]["status"] = "reviewed"
-        return sum(states[row["note_path"]]["status"] == "reviewed" for row in work_rows)
-    except (ValidationError, SourceChangedError, SourceUnavailableError, OSError, RunnerInvocationError, subprocess.TimeoutExpired) as exc:
-        if isinstance(exc, SourceChangedError):
-            state = "stale"
-        elif isinstance(exc, (FileNotFoundError, SourceUnavailableError)) or "failed to start" in str(exc):
-            state = "unavailable"
-        else:
-            state = "failed"
-        for row in active:
-            if states[row["note_path"]]["status"] != "reviewed":
-                states[row["note_path"]]["status"] = state
-        errors.append(str(exc))
-        raise
-    finally:
-        status = dict(
-            schema_version="1.0.0",
-            run_id=rows[0]["run_id"] if rows else "empty",
-            states=states,
-            errors=errors,
-        )
-        output_jsonl.with_suffix(".status.json").write_text(
-            json.dumps(status, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
 
 
 if __name__ == "__main__":

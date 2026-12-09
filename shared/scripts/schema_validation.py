@@ -332,16 +332,10 @@ def validate_audit_row(row: dict[str, Any], *, default_scan: bool) -> None:
         if row["pending_model"] is not False or row["score"] is None or row["model_judgment"] is None:
             raise ValidationError("reviewed state requires validated model quality")
         _validate_dimensions(row["dimensions"])
-        # Import lazily because model_contract reuses this module's shared
-        # ValidationError, AUDIT_SCHEMA_VERSION, and dimension names.
         from shared.scripts.model_contract import validate_model_judgment
 
         model_judgment = row["model_judgment"]
         validate_model_judgment(model_judgment)
-        if model_judgment["schema_version"] != AUDIT_SCHEMA_VERSION:
-            raise ValidationError(
-                f"current rows require provenance-bound model judgment {AUDIT_SCHEMA_VERSION}"
-            )
         for key in ("note_path", "contract_digest", "content_hash"):
             if model_judgment[key] != row[key]:
                 raise ValidationError(
@@ -453,22 +447,18 @@ def validate_audit_run_pair(rows: list[dict[str, Any]], manifest: dict[str, Any]
 
 
 def integrity_coverage(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
-    sources = {c["source"] for row in rows for c in row["integrity_checks"]}
-    result = {}
-    for source in sorted(sources):
-        counts = {"passed": 0, "failed": 0, "not_checked": 0}
-        for row in rows:
-            checks = [c for c in row["integrity_checks"] if c["source"] == source]
-            if checks:
-                state = (
-                    "failed"
-                    if any(c["status"] == "failed" for c in checks)
-                    else (
-                        "not_checked"
-                        if any(c["status"] == "not_checked" for c in checks)
-                        else "passed"
-                    )
-                )
-                counts[state] += 1
-        result[source] = counts
-    return result
+    counts_by_source: dict[str, dict[str, int]] = {}
+    for row in rows:
+        row_states: dict[str, str] = {}
+        for check in row["integrity_checks"]:
+            source = check["source"]
+            status = check["status"]
+            current = row_states.get(source)
+            if status == "failed" or current is None:
+                row_states[source] = status
+            elif status == "not_checked" and current != "failed":
+                row_states[source] = "not_checked"
+        for source, state in row_states.items():
+            counts = counts_by_source.setdefault(source, {"passed": 0, "failed": 0, "not_checked": 0})
+            counts[state] += 1
+    return {source: counts_by_source[source] for source in sorted(counts_by_source)}

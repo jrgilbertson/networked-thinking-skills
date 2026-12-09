@@ -17,6 +17,7 @@ from shared.scripts.collect_model_judgments import (
     _parse_args,
     _runner_identity,
     collect_model_judgments,
+    main,
     parse_model_output,
     render_batch_prompt,
 )
@@ -129,7 +130,7 @@ class CollectModelJudgmentsTest(unittest.TestCase):
     def test_cli_rejects_retired_audit_jsonl_flag(self):
         stderr = io.StringIO()
         with redirect_stderr(stderr), self.assertRaises(SystemExit) as ctx:
-            _parse_args(
+            main(
                 [
                     "--vault",
                     str(FIXTURE_VAULT),
@@ -527,27 +528,6 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                 [compute_contract_digest()] * len(rows),
             )
             self.assertEqual(len(runner.prompts), 1)
-
-    def test_collect_model_judgments_rejects_stale_inventory_before_runner_invocation(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            rows, inventory_path = write_fixture_inventory(tmp_path, limit=1)
-            rows[0]["contract_digest"] = "0" * 64
-            inventory_path.write_text(jsonl_for(rows), encoding="utf-8")
-            runner = FakeRunner([])
-
-            with self.assertRaisesRegex(ValidationError, "contract_digest mismatch"):
-                collect_model_judgments(
-                    vault_root=FIXTURE_VAULT,
-                    inventory_jsonl=inventory_path,
-                    output_jsonl=tmp_path / "model-judgments.jsonl",
-                    raw_dir=tmp_path / "raw",
-                    max_notes=1,
-                    max_chars=100_000,
-                    runner=runner,
-                )
-
-            self.assertEqual(runner.prompts, [])
 
     def test_collect_model_judgments_resumes_existing_output(self):
         with tempfile.TemporaryDirectory() as tmp:

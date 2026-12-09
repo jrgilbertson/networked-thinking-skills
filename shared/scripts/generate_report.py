@@ -12,16 +12,15 @@ from shared.scripts.audit_review_report import ReviewError
 from shared.scripts.reporting import render_markdown_report
 from shared.scripts.schema_validation import (
     ValidationError,
+    validate_audit_row,
     validate_audit_run_pair,
     validate_run_manifest,
 )
-from shared.scripts.validate_jsonl import validate_jsonl_file
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     try:
-        validate_jsonl_file(args.jsonl, default_scan=True)
         rows = _read_jsonl(args.jsonl)
         manifest = _read_manifest(args.manifest)
         validate_audit_run_pair(rows, manifest)
@@ -55,9 +54,15 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 def _read_jsonl(path: Path) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     with path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            if line.strip():
-                rows.append(json.loads(line))
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+                validate_audit_row(row, default_scan=True)
+            except (json.JSONDecodeError, ValidationError) as exc:
+                raise ValidationError(f"{path}:{line_number}: {exc}") from exc
+            rows.append(row)
     return rows
 
 
