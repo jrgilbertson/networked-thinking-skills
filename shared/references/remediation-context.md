@@ -192,6 +192,26 @@ instead of keeping redundant link dumps, keep `Appendix:` strictly optional
 redundant forward parent link when the Structure Note holds the incoming
 backlink), and indent nested sub-bullets and nested numbered list items with
 four spaces, never tabs.
+
+Check formula Definitions and teaching graphics against doctrine during
+improve-in-place work too. For foundational or difficult formula-bearing
+concepts, ensure the Definition (or Anki `Back:` Definition) pairs the symbolic
+LaTeX formula and variable labels with a plain-English restatement in the same
+Definition block within 10-50 rendered words, and move multi-step procedures,
+common mistakes, and expanded worked algebra to `Appendix:` (or `Extra:` only
+when appropriate for a `Cloze` card). When a note includes a primary teaching
+graphic (`![[...]]`), place that single primary figure on its own line
+immediately after the Example paragraph on the reviewed surface (plain-prose
+body before `Appendix:` or `Sources:` for non-Anki notes, `Back:` before `END`
+for Anki `Basic`, or `Extra:` before `END` by default for Anki `Cloze`, with
+Cloze question-face placement after Definition only when explicitly confirmed
+non-spoiling), leaving secondary diagrams in `Appendix:`. Moving an existing
+`![[...]]` embed from `Appendix:` into `Back:` or `Extra:` without altering the
+opening Definition sentence or Anki card model preserves both filename
+alignment (no rename required) and the existing `<!--ID: ...-->` (treat it as a
+normal synced update—no `DELETE`/recreate cycle—followed by an awaited
+`scanVault()` and `verify_anki_notes` verification).
+
 Verify useful parent and related links after a refocus; remove or replace
 misleading relationships instead of preserving every old edge. Repair an
 existing parent entry in place rather than adding a duplicate. Use the existing

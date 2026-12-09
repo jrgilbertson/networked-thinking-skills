@@ -1,0 +1,82 @@
+{
+  "scope": "Synthetic atomic-note examples covering default primary teaching graphic placement after Example across plain-prose, Anki Basic, and Anki Cloze notes, secondary diagrams in Appendix:, and Anki-ID-preserving improve-in-place embed moves.",
+  "valid_non_anki_after_example": {
+    "path": "Atomic Notes/202601031000 An issue tree decomposes a complex question into non-overlapping branches.md",
+    "definition_first_sentence": "An issue tree decomposes a complex question into non-overlapping branches.",
+    "primary_graphic": "![[issue-tree-diagram.png]]",
+    "secondary_graphic": "![[issue-tree-variants.png]]",
+    "content": "---\ntitle: Issue tree\naliases:\n  - Logic tree\n---\n\n# Issue tree\n\nAn issue tree decomposes a complex question into non-overlapping branches.\n\nAn issue tree is like a filing cabinet whose top drawers partition every document into one folder before splitting into sub-folders.\n\nFor example, a product team investigating churn splits the root question into onboarding drop-off, pricing friction, and missing integrations before sizing each branch.\n\n![[issue-tree-diagram.png]]\n\nAppendix:\n- Alternate tree layouts: ![[issue-tree-variants.png]]\n\nSources:\n1. Synthetic Structured Problem Solving Guide, Chapter 2.\n"
+  },
+  "valid_basic_back_after_example": {
+    "path": "Atomic Notes/202601031010 An issue tree decomposes a complex question into non-overlapping branches.md",
+    "definition_first_sentence": "An issue tree decomposes a complex question into non-overlapping branches.",
+    "primary_graphic": "![[issue-tree-diagram.png]]",
+    "secondary_graphic": "![[issue-tree-variants.png]]",
+    "content": "---\ntitle: Issue tree\naliases:\n  - Logic tree\n---\n\n# Issue tree\n\nTARGET DECK: Strategy\n\nSTART\nBasic\nFront:\nWhat does an issue tree do to a complex question?\nBack:\nAn issue tree decomposes a complex question into non-overlapping branches.\n\nAn issue tree is like a filing cabinet whose top drawers partition every document into one folder before splitting into sub-folders.\n\nFor example, a product team investigating churn splits the root question into onboarding drop-off, pricing friction, and missing integrations before sizing each branch.\n\n![[issue-tree-diagram.png]]\n<!--ID: 1700000002010-->\nEND\n\nAppendix:\n- Alternate tree layouts: ![[issue-tree-variants.png]]\n\nSources:\n1. Synthetic Structured Problem Solving Guide, Chapter 2.\n"
+  },
+  "valid_cloze_extra_after_example": {
+    "path": "Atomic Notes/202601031020 Cache-aside loading populates a cache only after a read miss.md",
+    "definition_first_sentence": "{{c1::Cache-aside loading}} populates a cache only after a {{c2::read miss}}.",
+    "primary_graphic": "![[cache-aside-flow.png]]",
+    "non_spoiling_confirmed": false,
+    "content": "---\ntitle: Cache-aside loading\naliases:\n  - Lazy cache population\n---\n\n# Cache-aside loading\n\nTARGET DECK: Systems\n\nSTART\nCloze\n{{c1::Cache-aside loading}} populates a cache only after a {{c2::read miss}}.\nExtra:\nCache-aside loading is like keeping frequently used reference books on your desk only after you first walk to the library shelf to fetch them.\n\nFor example, an API handler checks Redis for a user profile, queries Postgres on a miss, and stores the row in Redis before returning.\n\n![[cache-aside-flow.png]]\n<!--ID: 1700000002020-->\nEND\n\nSources:\n1. Synthetic Distributed Caching Handbook, Section 4.1.\n"
+  },
+  "valid_cloze_non_spoiling_question_face": {
+    "path": "Atomic Notes/202601031030 Cache-aside loading populates a cache only after a read miss.md",
+    "definition_first_sentence": "{{c1::Cache-aside loading}} populates a cache only after a {{c2::read miss}}.",
+    "primary_graphic": "![[cache-aside-unlabeled-shell.png]]",
+    "non_spoiling_confirmed": true,
+    "content": "---\ntitle: Cache-aside loading\naliases:\n  - Lazy cache population\n---\n\n# Cache-aside loading\n\nTARGET DECK: Systems\n\nSTART\nCloze\n{{c1::Cache-aside loading}} populates a cache only after a {{c2::read miss}}.\n\n![[cache-aside-unlabeled-shell.png]]\nExtra:\nCache-aside loading is like keeping frequently used reference books on your desk only after you first walk to the library shelf to fetch them.\n\nFor example, an API handler checks Redis for a user profile, queries Postgres on a miss, and stores the row in Redis before returning.\n<!--ID: 1700000002030-->\nEND\n\nSources:\n1. Synthetic Distributed Caching Handbook, Section 4.1.\n"
+  },
+  "valid_improve_in_place_move_preserves_id": {
+    "before": {
+      "path": "Atomic Notes/202601031040 An issue tree decomposes a complex question into non-overlapping branches.md",
+      "anki_id": "1700000002040",
+      "definition_first_sentence": "An issue tree decomposes a complex question into non-overlapping branches.",
+      "content": "---\ntitle: Issue tree\naliases:\n  - Logic tree\n---\n\n# Issue tree\n\nTARGET DECK: Strategy\n\nSTART\nBasic\nFront:\nWhat does an issue tree do to a complex question?\nBack:\nAn issue tree decomposes a complex question into non-overlapping branches.\n\nAn issue tree is like a filing cabinet whose top drawers partition every document into one folder before splitting into sub-folders.\n\nFor example, a product team investigating churn splits the root question into onboarding drop-off, pricing friction, and missing integrations before sizing each branch.\n<!--ID: 1700000002040-->\nEND\n\nAppendix:\n- Concept diagram: ![[issue-tree-diagram.png]]\n\nSources:\n1. Synthetic Structured Problem Solving Guide, Chapter 2.\n"
+    },
+    "after": {
+      "path": "Atomic Notes/202601031040 An issue tree decomposes a complex question into non-overlapping branches.md",
+      "anki_id": "1700000002040",
+      "definition_first_sentence": "An issue tree decomposes a complex question into non-overlapping branches.",
+      "content": "---\ntitle: Issue tree\naliases:\n  - Logic tree\n---\n\n# Issue tree\n\nTARGET DECK: Strategy\n\nSTART\nBasic\nFront:\nWhat does an issue tree do to a complex question?\nBack:\nAn issue tree decomposes a complex question into non-overlapping branches.\n\nAn issue tree is like a filing cabinet whose top drawers partition every document into one folder before splitting into sub-folders.\n\nFor example, a product team investigating churn splits the root question into onboarding drop-off, pricing friction, and missing integrations before sizing each branch.\n\n![[issue-tree-diagram.png]]\n<!--ID: 1700000002040-->\nEND\n\nSources:\n1. Synthetic Structured Problem Solving Guide, Chapter 2.\n"
+    }
+  },
+  "invalid_examples": [
+    {
+      "id": "basic_figure_only_in_appendix_after_end",
+      "expected_violation": "figure_only_in_appendix_or_after_end",
+      "non_spoiling_confirmed": false,
+      "reason": "Parks the sole teaching figure only in Appendix: after END so it never renders on Anki Back:.",
+      "content": "---\ntitle: Issue tree\naliases:\n  - Logic tree\n---\n\n# Issue tree\n\nTARGET DECK: Strategy\n\nSTART\nBasic\nFront:\nWhat does an issue tree do to a complex question?\nBack:\nAn issue tree decomposes a complex question into non-overlapping branches.\n\nAn issue tree is like a filing cabinet whose top drawers partition every document into one folder before splitting into sub-folders.\n\nFor example, a product team investigating churn splits the root question into onboarding drop-off, pricing friction, and missing integrations before sizing each branch.\n<!--ID: 1700000002091-->\nEND\n\nAppendix:\n- Concept diagram: ![[issue-tree-diagram.png]]\n"
+    },
+    {
+      "id": "non_anki_figure_only_in_appendix",
+      "expected_violation": "figure_only_in_appendix_or_after_end",
+      "non_spoiling_confirmed": false,
+      "reason": "Parks the sole teaching figure only in Appendix: instead of placing it after Example in plain-prose DAE.",
+      "content": "---\ntitle: Issue tree\naliases:\n  - Logic tree\n---\n\n# Issue tree\n\nAn issue tree decomposes a complex question into non-overlapping branches.\n\nAn issue tree is like a filing cabinet whose top drawers partition every document into one folder before splitting into sub-folders.\n\nFor example, a product team investigating churn splits the root question into onboarding drop-off, pricing friction, and missing integrations before sizing each branch.\n\nAppendix:\n- Concept diagram: ![[issue-tree-diagram.png]]\n"
+    },
+    {
+      "id": "figure_before_definition",
+      "expected_violation": "figure_before_definition",
+      "non_spoiling_confirmed": false,
+      "reason": "Places the primary teaching graphic before the Definition paragraph.",
+      "content": "---\ntitle: Issue tree\naliases:\n  - Logic tree\n---\n\n# Issue tree\n\n![[issue-tree-diagram.png]]\n\nAn issue tree decomposes a complex question into non-overlapping branches.\n\nAn issue tree is like a filing cabinet whose top drawers partition every document into one folder before splitting into sub-folders.\n\nFor example, a product team investigating churn splits the root question into onboarding drop-off, pricing friction, and missing integrations before sizing each branch.\n"
+    },
+    {
+      "id": "figure_before_analogy",
+      "expected_violation": "figure_before_analogy",
+      "non_spoiling_confirmed": false,
+      "reason": "Places the primary teaching graphic between Definition and Analogy on a non-Anki note instead of after Example.",
+      "content": "---\ntitle: Issue tree\naliases:\n  - Logic tree\n---\n\n# Issue tree\n\nAn issue tree decomposes a complex question into non-overlapping branches.\n\n![[issue-tree-diagram.png]]\n\nAn issue tree is like a filing cabinet whose top drawers partition every document into one folder before splitting into sub-folders.\n\nFor example, a product team investigating churn splits the root question into onboarding drop-off, pricing friction, and missing integrations before sizing each branch.\n"
+    },
+    {
+      "id": "cloze_spoiling_figure_on_question_face",
+      "expected_violation": "cloze_spoiling_figure_on_question_face",
+      "non_spoiling_confirmed": false,
+      "reason": "Places an unconfirmed or spoiling figure on the Cloze question face instead of Extra: after the Example.",
+      "content": "---\ntitle: Cache-aside loading\naliases:\n  - Lazy cache population\n---\n\n# Cache-aside loading\n\nTARGET DECK: Systems\n\nSTART\nCloze\n{{c1::Cache-aside loading}} populates a cache only after a {{c2::read miss}}.\n\n![[cache-aside-labeled-answer.png]]\nExtra:\nCache-aside loading is like keeping frequently used reference books on your desk only after you first walk to the library shelf to fetch them.\n\nFor example, an API handler checks Redis for a user profile, queries Postgres on a miss, and stores the row in Redis before returning.\n<!--ID: 1700000002095-->\nEND\n"
+    }
+  ]
+}
