@@ -55,81 +55,19 @@ def _classify_dae_blocks(text):
     return blocks
 
 
-def validate_teaching_graphic_placement(markdown, *, non_spoiling_confirmed=False):
-    """Check primary teaching graphic placement across plain-prose, Basic, and Cloze notes."""
-    violations = []
-    card_type, card_body, before_start, trailing_after_end = _extract_card_block(markdown)
+def _split_card_field(card_body, field_name):
+    match = re.search(rf"(?m)^[ \t]*{re.escape(field_name)}:[ \t]*(.*)$", card_body)
+    if not match:
+        return card_body, ""
+    after = card_body[match.end():]
+    if match.group(1).strip():
+        after = match.group(1).strip() + "\n" + after
+    return card_body[:match.start()], after
 
-    if card_type == "basic":
-        back_match = re.search(r"(?m)^[ \t]*Back:[ \t]*(.*)$", card_body)
-        back_text = card_body[back_match.end():] if back_match else ""
-        if back_match and back_match.group(1).strip():
-            back_text = back_match.group(1).strip() + "\n" + back_text
-        blocks = _classify_dae_blocks(back_text)
-        def_idx = next((i for i, (k, _) in enumerate(blocks) if k == "prose"), None)
-        analogy_idx = next((i for i, (k, _) in enumerate(blocks) if k == "analogy"), None)
-        example_idx = next((i for i, (k, _) in enumerate(blocks) if k == "example"), None)
-        embed_indices = [i for i, (k, _) in enumerate(blocks) if k == "embed"]
-        for idx in embed_indices:
-            if def_idx is not None and idx < def_idx:
-                violations.append("figure_before_definition")
-            elif analogy_idx is not None and idx < analogy_idx:
-                violations.append("figure_before_analogy")
-            elif example_idx is not None and idx < example_idx:
-                violations.append("figure_before_example")
-            elif example_idx is not None and idx != example_idx + 1:
-                violations.append("figure_not_immediately_after_example")
-        if not embed_indices and EMBED_RE.search(trailing_after_end):
-            violations.append("figure_only_in_appendix_or_after_end")
-        if not embed_indices and EMBED_RE.search(before_start):
-            violations.append("figure_only_before_start")
-        return violations
 
-    if card_type == "cloze":
-        extra_match = re.search(r"(?m)^[ \t]*Extra:[ \t]*(.*)$", card_body)
-        question_text = card_body[:extra_match.start()] if extra_match else card_body
-        extra_text = ""
-        if extra_match:
-            extra_text = card_body[extra_match.end():]
-            if extra_match.group(1).strip():
-                extra_text = extra_match.group(1).strip() + "\n" + extra_text
-
-        q_blocks = _classify_dae_blocks(question_text)
-        q_def_idx = next((i for i, (k, _) in enumerate(q_blocks) if k == "prose"), None)
-        q_embed_indices = [i for i, (k, _) in enumerate(q_blocks) if k == "embed"]
-        for idx in q_embed_indices:
-            if q_def_idx is not None and idx < q_def_idx:
-                violations.append("figure_before_definition")
-            elif not non_spoiling_confirmed:
-                violations.append("cloze_spoiling_figure_on_question_face")
-
-        e_blocks = _classify_dae_blocks(extra_text)
-        e_analogy_idx = next((i for i, (k, _) in enumerate(e_blocks) if k == "analogy"), None)
-        e_example_idx = next((i for i, (k, _) in enumerate(e_blocks) if k == "example"), None)
-        e_embed_indices = [i for i, (k, _) in enumerate(e_blocks) if k == "embed"]
-        for idx in e_embed_indices:
-            if e_analogy_idx is not None and idx < e_analogy_idx:
-                violations.append("figure_before_analogy")
-            elif e_example_idx is not None and idx < e_example_idx:
-                violations.append("figure_before_example")
-            elif e_example_idx is not None and idx != e_example_idx + 1:
-                violations.append("figure_not_immediately_after_example")
-
-        has_reviewed_embed = bool(e_embed_indices) or (bool(q_embed_indices) and non_spoiling_confirmed)
-        if not has_reviewed_embed and EMBED_RE.search(trailing_after_end):
-            violations.append("figure_only_in_appendix_or_after_end")
-        return violations
-
-    # Non-Anki plain-prose note
-    _, body = extract_frontmatter(markdown)
-    h1_match = re.search(r"(?m)^# .+$", body)
-    after_h1 = body[h1_match.end():] if h1_match else body
-    trailing_match = TRAILING_SECTION_RE.search(after_h1)
-    dae_region = after_h1[:trailing_match.start()] if trailing_match else after_h1
-    trailing_region = after_h1[trailing_match.start():] if trailing_match else ""
-
-    blocks = _classify_dae_blocks(dae_region)
-    def_idx = next((i for i, (k, _) in enumerate(blocks) if k == "prose"), None)
+def _append_dae_embed_violations(text, violations, *, check_definition=True):
+    blocks = _classify_dae_blocks(text)
+    def_idx = next((i for i, (k, _) in enumerate(blocks) if k == "prose"), None) if check_definition else None
     analogy_idx = next((i for i, (k, _) in enumerate(blocks) if k == "analogy"), None)
     example_idx = next((i for i, (k, _) in enumerate(blocks) if k == "example"), None)
     embed_indices = [i for i, (k, _) in enumerate(blocks) if k == "embed"]
@@ -142,6 +80,48 @@ def validate_teaching_graphic_placement(markdown, *, non_spoiling_confirmed=Fals
             violations.append("figure_before_example")
         elif example_idx is not None and idx != example_idx + 1:
             violations.append("figure_not_immediately_after_example")
+    return embed_indices
+
+
+def validate_teaching_graphic_placement(markdown, *, non_spoiling_confirmed=False):
+    violations = []
+    card_type, card_body, before_start, trailing_after_end = _extract_card_block(markdown)
+
+    if card_type == "basic":
+        _, back_text = _split_card_field(card_body, "Back")
+        embed_indices = _append_dae_embed_violations(back_text, violations)
+        if not embed_indices and EMBED_RE.search(trailing_after_end):
+            violations.append("figure_only_in_appendix_or_after_end")
+        if not embed_indices and EMBED_RE.search(before_start):
+            violations.append("figure_only_before_start")
+        return violations
+
+    if card_type == "cloze":
+        question_text, extra_text = _split_card_field(card_body, "Extra")
+
+        q_blocks = _classify_dae_blocks(question_text)
+        q_def_idx = next((i for i, (k, _) in enumerate(q_blocks) if k == "prose"), None)
+        q_embed_indices = [i for i, (k, _) in enumerate(q_blocks) if k == "embed"]
+        for idx in q_embed_indices:
+            if q_def_idx is not None and idx < q_def_idx:
+                violations.append("figure_before_definition")
+            elif not non_spoiling_confirmed:
+                violations.append("cloze_spoiling_figure_on_question_face")
+
+        e_embed_indices = _append_dae_embed_violations(extra_text, violations, check_definition=False)
+        has_reviewed_embed = bool(e_embed_indices) or (bool(q_embed_indices) and non_spoiling_confirmed)
+        if not has_reviewed_embed and EMBED_RE.search(trailing_after_end):
+            violations.append("figure_only_in_appendix_or_after_end")
+        return violations
+
+    body = trailing_after_end if card_type is None else extract_frontmatter(markdown)[1]
+    h1_match = re.search(r"(?m)^# .+$", body)
+    after_h1 = body[h1_match.end():] if h1_match else body
+    trailing_match = TRAILING_SECTION_RE.search(after_h1)
+    dae_region = after_h1[:trailing_match.start()] if trailing_match else after_h1
+    trailing_region = after_h1[trailing_match.start():] if trailing_match else ""
+
+    embed_indices = _append_dae_embed_violations(dae_region, violations)
     if not embed_indices and EMBED_RE.search(trailing_region):
         violations.append("figure_only_in_appendix_or_after_end")
     return violations
@@ -772,7 +752,6 @@ class AtomicNoteSkillContractTest(unittest.TestCase):
                 )
                 self.assertEqual(violations, [])
 
-        # Cloze question-face placement must fail without explicit non-spoiling confirmation
         cloze_q_case = fixture["valid_cloze_non_spoiling_question_face"]
         self.assertIn(
             "cloze_spoiling_figure_on_question_face",
@@ -782,7 +761,6 @@ class AtomicNoteSkillContractTest(unittest.TestCase):
             ),
         )
 
-        # Improve-in-place move transitions from failing Appendix:-only to passing Back: while preserving ID and filename
         move = fixture["valid_improve_in_place_move_preserves_id"]
         before = move["before"]
         after = move["after"]
@@ -804,7 +782,6 @@ class AtomicNoteSkillContractTest(unittest.TestCase):
             [after["anki_id"]],
         )
 
-        # Invalid placement cases must each trigger their expected violation
         for invalid in fixture["invalid_examples"]:
             with self.subTest(invalid_id=invalid["id"]):
                 violations = validate_teaching_graphic_placement(
