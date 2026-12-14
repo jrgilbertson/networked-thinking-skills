@@ -14,6 +14,7 @@ from shared.scripts.reporting import render_markdown_report
 from shared.scripts.base_generation import render_base
 from shared.scripts.record_audit_outcome import prepare_outcome
 from shared.scripts.audit_review_report import ReviewError, parse_report, note_target, render_report
+from tests.test_apply_model_judgments import judgment_for
 
 
 class ReportRunner:
@@ -167,14 +168,18 @@ class ModelLedReportingTest(unittest.TestCase):
             self.assertIn('Add the required frontmatter.', opening)
 
     def test_sentence_case_action_prefers_failed_exact_check_with_model_fallback(self):
-        with tempfile.TemporaryDirectory() as d:
-            _, rows, manifest, _ = self.fixture(Path(d), count=1)
         advice = 'Capitalize the first visible letter of the affected DAE sentence.'
-        rows[0]['findings'] = [dict(code='dae_sentence_case', message=advice)]
-        for status, label in [('failed', 'Exact integrity check.'), ('passed', 'Note quality.')]:
-            with self.subTest(status=status):
-                rows[0]['integrity_checks'] = [dict(code='dae_sentence_case', source='sentence_case',
-                    status=status, priority='P3', message=advice if status == 'failed' else 'No violation.')]
+        finding = dict(code='dae_sentence_case', message=advice)
+        for first_word, label in [('a', 'Exact integrity check.'), ('A', 'Note quality.')]:
+            with self.subTest(first_word=first_word), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                note = root / 'Atomic Notes' / 'Retry.md'
+                note.parent.mkdir()
+                note.write_text(f'---\ntitle: Retry\n---\n# Retry\n\n{first_word} retry repeats an operation.\n',
+                                encoding='utf-8')
+                inventory = inventory_vault(root, run_id='sentence-case', parent_targets={'Retry'})
+                judgment = judgment_for(inventory[0], findings=[finding])
+                rows, manifest = compose_inventory(inventory, [judgment], vault_root=root)
                 report = render_markdown_report(rows, manifest)
                 opening = report.split('## Recommendation')[1].split('## Coverage')[0]
                 self.assertEqual(opening.count(advice), 1)
