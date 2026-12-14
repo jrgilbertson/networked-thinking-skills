@@ -37,7 +37,10 @@ def render_base(jsonl_path: str) -> str:
         ],
         "Factual Risk": [row for row in rows if _is_factual_risk(row)],
         "Multi-Note Split Candidates": [row for row in rows if _has_finding(row, "multi_note")],
-        "Missing Parent Candidates": [row for row in rows if _has_finding(row, "missing_parent")],
+        "Missing Parent Candidates": [
+            row for row in rows
+            if _has_finding(row, "missing_parent") or _has_failed_integrity_check(row, "parent_link")
+        ],
         "Duplicate Or Overlap Candidates": [
             row for row in rows if _has_finding(row, "duplicate_overlap")
         ],
@@ -104,6 +107,16 @@ def _has_finding(row: dict[str, object], code: str) -> bool:
     if not isinstance(findings, list):
         return False
     return any(isinstance(finding, dict) and finding.get("code") == code for finding in findings)
+
+
+def _has_failed_integrity_check(row: dict[str, object], code: str) -> bool:
+    checks = row.get("integrity_checks")
+    if not isinstance(checks, list):
+        return False
+    return any(
+        isinstance(check, dict) and check.get("code") == code and check.get("status") == "failed"
+        for check in checks
+    )
 
 
 def _is_factual_risk(row: dict[str, object]) -> bool:

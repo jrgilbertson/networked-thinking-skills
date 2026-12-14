@@ -166,6 +166,21 @@ class ModelLedReportingTest(unittest.TestCase):
             self.assertNotIn("Add YAML frontmatter with the note's metadata.", opening)
             self.assertIn('Add the required frontmatter.', opening)
 
+    def test_sentence_case_action_prefers_failed_exact_check_with_model_fallback(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, rows, manifest, _ = self.fixture(Path(d), count=1)
+        advice = 'Capitalize the first visible letter of the affected DAE sentence.'
+        rows[0]['findings'] = [dict(code='dae_sentence_case', message=advice)]
+        for status, label in [('failed', 'Exact integrity check.'), ('passed', 'Note quality.')]:
+            with self.subTest(status=status):
+                rows[0]['integrity_checks'] = [dict(code='dae_sentence_case', source='sentence_case',
+                    status=status, priority='P3', message=advice if status == 'failed' else 'No violation.')]
+                report = render_markdown_report(rows, manifest)
+                opening = report.split('## Recommendation')[1].split('## Coverage')[0]
+                self.assertEqual(opening.count(advice), 1)
+                actions = parse_report(report).items[0].actions
+                self.assertEqual([action.text for action in actions], [f'**{advice}** {label}'])
+
     def test_regeneration_recovers_ids_and_keeps_source_revisions_pending(self):
         with tempfile.TemporaryDirectory() as d:
             _, rows, manifest, _ = self.fixture(Path(d), count=5)

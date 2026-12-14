@@ -147,6 +147,7 @@ def _model_led_actions(row: dict[str, object]) -> list[str]:
     exact_codes = {
         "frontmatter": "missing_frontmatter",
         "parent_link": "missing_parent",
+        "dae_sentence_case": "dae_sentence_case",
         "card_markers": "malformed_anki",
         "literal_corruption": "decayed_latex_command",
     }
