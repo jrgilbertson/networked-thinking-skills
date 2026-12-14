@@ -2,7 +2,6 @@ import unittest
 import hashlib
 from copy import deepcopy
 from shared.scripts.schema_validation import (
-    AUDIT_SCHEMA_VERSION,
     ValidationError,
     validate_audit_row,
     validate_inventory_row,
@@ -16,7 +15,6 @@ SAMPLE_DIGEST = "a" * 64
 def inventory_row():
     return {
         "artifact_type": "audit_inventory",
-        "schema_version": AUDIT_SCHEMA_VERSION,
         "run_id": "synthetic",
         "note_path": "Atomic Notes/Example.md",
         "note_link": "[[Atomic Notes/Example|Example]]",
@@ -35,7 +33,6 @@ def pending_row():
     for k in ("artifact_type", "content", "audit_mode"):
         i.pop(k)
     i.update(
-        schema_version=AUDIT_SCHEMA_VERSION,
         row_status="skipped",
         review_status="pending",
         score=None,
@@ -81,10 +78,11 @@ class ModelLedContractTest(unittest.TestCase):
         bad_digest["contract_digest"] = "not-sha256"
         with self.assertRaises(ValidationError):
             validate_inventory_row(bad_digest)
-        old_version = inventory_row()
-        old_version["schema_version"] = "1.0.0"
-        with self.assertRaises(ValidationError):
-            validate_inventory_row(old_version)
+
+    def test_inventory_rejects_legacy_schema_versions(self):
+        for version in ("1.0.0", "2.0.0", "3.0.0"):
+            with self.subTest(version=version), self.assertRaisesRegex(ValidationError, "unsupported keys: schema_version"):
+                validate_inventory_row(dict(inventory_row(), schema_version=version))
 
     def test_model_identity_contract_digest_and_runner_bind_cache(self):
         args = dict(

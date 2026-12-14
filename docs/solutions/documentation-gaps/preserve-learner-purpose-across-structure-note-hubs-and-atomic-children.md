@@ -1,6 +1,7 @@
 ---
 title: Preserve Learner Purpose Across Structure-Note Hubs and Atomic Children
 date: 2026-07-18
+last_updated: 2026-12-13
 category: documentation-gaps
 module: networked-thinking atomic-note authoring and audit
 problem_type: documentation_gap
@@ -11,7 +12,7 @@ applies_when:
   - Applying DAE and one-concept rules around a structure-note hub and its atomic children
   - Evaluating recall-oriented atomic notes without treating analytical synthesis as the only valid purpose
   - Using Anki-YAGNI when the learner has explicitly stated a memorization goal
-  - Changing doctrine, rubric, or prompt semantics that require synchronized versions, fixtures, and generated artifacts
+  - Changing doctrine, rubric, or prompt semantics that require synchronized fixtures and generated artifacts
 related_components:
   - assistant
   - testing_framework
@@ -81,14 +82,11 @@ level.
   prompt repeats this constraint (`shared/references/model-judgment-prompt.md`,
   section `## Scoring Contract`).
 
-When these semantics change, update the whole contract surface deliberately.
-Issue #22 changes doctrine, rubric, and prompt behavior, so those three
-contracts receive independent patch bumps while the schema remains unchanged
-(`[tool.networked-thinking]` in `pyproject.toml`; `DOCTRINE_VERSION`,
-`RUBRIC_VERSION`, and `PROMPT_VERSION` in `shared/scripts/audit_engine.py`).
-Canonical sources remain under `shared/`; synchronize the checked-in
-installable copies rather than hand-editing generated artifacts
-(`sync_artifacts()` in `shared/scripts/sync_skill_artifacts.py`).
+For changes like Issue #22, update the canonical doctrine, rubric, and prompt
+together under `shared/`. The collector checks the inventory's `contract_digest`
+against `compute_contract_digest()` in `shared/scripts/model_contract.py`.
+A change to those inputs invalidates cached judgments. Regenerate the installed
+copies with `python3 -m shared.scripts.sync_skill_artifacts`.
 
 ## Why This Matters
 
@@ -131,8 +129,7 @@ the workflow.
 - When auditing `anki_yagni` and distinguishing explicit learner utility from
   content that merely appears low-stakes to the auditor.
 - When changing doctrine that also affects audit decisions or model
-  instructions; bump only the changed contracts, regenerate skill-local
-  artifacts, and verify synchronization.
+  instructions, regenerate skill-local artifacts and verify synchronization.
 - When evaluating a skill-contract clarification, choose a regression check
   based on the observed failure. For behavior that requires model execution,
   compare captured prior and revised outputs in Promptfoo. Check triggering

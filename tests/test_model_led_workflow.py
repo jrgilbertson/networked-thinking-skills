@@ -9,7 +9,7 @@ import shared.scripts.model_contract as model_contract
 from shared.scripts.audit_inventory import inventory_vault
 from shared.scripts.collect_model_judgments import collect_model_judgments, RunnerInvocationError
 from shared.scripts.apply_model_judgments import compose_inventory
-from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION, ValidationError, validate_audit_run_pair
+from shared.scripts.schema_validation import ValidationError, validate_audit_run_pair
 from shared.scripts.obsidian_adapter import ObsidianTransportError
 
 
@@ -28,7 +28,7 @@ class SyntheticRunner:
         if self.split and len(paths) > 1:
             output_path.write_text('invalid JSON')
             return
-        output_path.write_text('\n'.join(json.dumps(dict(schema_version='1.0.0', note_path=p, dimension_adjustments={}, findings=[], factual_risk=False, factual_risk_reason=None, fact_check_required=False, evidence=[])) for p in paths))
+        output_path.write_text('\n'.join(json.dumps(dict(note_path=p, dimension_adjustments={}, findings=[], factual_risk=False, factual_risk_reason=None, fact_check_required=False, evidence=[])) for p in paths))
 
 
 class ModelLedWorkflowTest(unittest.TestCase):
@@ -52,8 +52,11 @@ class ModelLedWorkflowTest(unittest.TestCase):
             runner = SyntheticRunner()
             self.collect(root, path, output, runner, limit=1, model_identity='synthetic-model')
             judgments = [json.loads(line) for line in output.read_text().splitlines()]
-            self.assertEqual(judgments[0]['schema_version'], '3.0.0')
+            self.assertNotIn('schema_version', judgments[0])
             rows, manifest = compose_inventory(inventory, judgments, vault_root=root)
+            for artifact in (inventory[0], rows[0], manifest):
+                self.assertNotIn('schema_version', artifact)
+                self.assertEqual(artifact['config_snapshot']['schema_version'], '1.0.0')
             self.assertEqual(manifest['model_coverage']['reviewed'], 1)
             self.assertEqual(manifest['model_coverage']['pending'], 2)
             self.assertTrue(all(row['score'] is None and not row['clean'] for row in rows[1:]))
@@ -199,7 +202,7 @@ class ModelLedWorkflowTest(unittest.TestCase):
                 self.collect(root, path, output, runner, model_identity='synthetic-model')
                 self.assertEqual(runner.calls, 1)
                 first_judgment = json.loads(output.read_text(encoding='utf-8').splitlines()[0])
-                self.assertEqual(first_judgment['schema_version'], AUDIT_SCHEMA_VERSION)
+                self.assertNotIn('schema_version', first_judgment)
                 self.assertEqual(first_judgment['contract_digest'], inventory1[0]['contract_digest'])
                 self.assertTrue(first_judgment['cache_key'].startswith('model-judgment:v2:'))
 

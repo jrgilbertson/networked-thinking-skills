@@ -23,7 +23,7 @@ class ReportRunner:
         for path in re.findall(r'Use this exact `note_path`: `([^`]+)`', prompt):
             number = int(Path(path).stem.split()[-1])
             code = 'multi_note' if number < 2 else ('not_atomic' if number < 4 else ('title_body_mismatch' if number == 4 else None))
-            output.append(dict(schema_version='1.0.0', note_path=path, dimension_adjustments={},
+            output.append(dict(note_path=path, dimension_adjustments={},
                 findings=[dict(code=code, message='This synthetic note needs a focused change.')] if code else [],
                 factual_risk=False, factual_risk_reason=None, fact_check_required=False, evidence=[]))
         output_path.write_text('\n'.join(json.dumps(j) for j in output))
@@ -317,7 +317,6 @@ class ModelLedReportingTest(unittest.TestCase):
             )
             judgments = [
                 {
-                    'schema_version': item['schema_version'],
                     'contract_digest': item['contract_digest'],
                     'run_id': item['run_id'],
                     'note_path': item['note_path'],

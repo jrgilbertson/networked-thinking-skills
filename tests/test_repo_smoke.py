@@ -52,18 +52,18 @@ class RepoSmokeTest(unittest.TestCase):
         self.assertNotIn("networked-thinking", pyproject.get("tool", {}))
         self.assertEqual(audit_review_report.FORMAT_VERSION, "1.0.0")
 
+        self.assertFalse(hasattr(schema_validation, "AUDIT_SCHEMA_VERSION"))
         for rel_path in ACTIVE_AUDIT_SCHEMAS:
             with self.subTest(schema=rel_path):
                 schema = json.loads((ROOT / rel_path).read_text(encoding="utf-8"))
-                self.assertEqual(
-                    schema["properties"]["schema_version"]["const"],
-                    schema_validation.AUDIT_SCHEMA_VERSION,
-                )
+                self.assertIs(schema["additionalProperties"], False)
+                self.assertNotIn("schema_version", schema["required"])
+                self.assertNotIn("schema_version", schema["properties"])
 
         workflow_doc = (ROOT / "shared/references/model-judgment-workflow.md").read_text(
             encoding="utf-8"
         )
-        self.assertIn(schema_validation.AUDIT_SCHEMA_VERSION, workflow_doc)
+        self.assertNotIn("3.0.0", workflow_doc)
         self.assertIn("contract_digest", workflow_doc)
 
     def test_lefthook_runs_required_local_ci_checks(self):

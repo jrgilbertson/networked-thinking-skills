@@ -85,7 +85,11 @@ An optional Base remains a derived view and is not a second default report.
 
 ## Contracts and content digests
 
-Audit JSON artifacts (inventory, audit rows, stored model judgments, and run manifests) share schema version `3.0.0`, while the published Markdown review report uses format `1.0.0`.
+Inventory rows, model judgments, audit rows, and run manifests reject extra fields.
+After upgrading, use a fresh working directory and regenerate the inventory. Custom runners
+must omit `schema_version` from their output. The collector rejects judgments that still
+include it, even on resume. Published Markdown review reports keep format `1.0.0`.
+
 Semantic-contract staleness is tracked automatically via a 64-character SHA-256 `contract_digest` computed lazily from normalized `references/doctrine.md`, normalized `references/audit-rubric.md`, `finding_codes.py` specs, and the rendered model-judgment prompt.
 Editing any of those sources changes `contract_digest` and the `model-judgment:v2:` cache key automatically: stale inventories fail validation at collection time until refreshed, and mismatched judgments are marked `stale` at composition time.
 The `--inventory-jsonl` path rejects scored or legacy input with an actionable diagnostic.

@@ -13,10 +13,9 @@ PROMPT_REFERENCE = REPO_ROOT / "shared" / "references" / "model-judgment-prompt.
 
 class ModelPromptTest(unittest.TestCase):
     def test_reference_prompt_matches_renderer(self):
-        self.assertEqual(
-            PROMPT_REFERENCE.read_text(encoding="utf-8"),
-            render_model_judgment_prompt(),
-        )
+        prompt = render_model_judgment_prompt()
+        self.assertNotIn("schema_version", prompt)
+        self.assertEqual(PROMPT_REFERENCE.read_bytes(), prompt.encode("utf-8"))
 
     def test_prompt_contains_all_allowed_codes_and_losses(self):
         prompt = render_model_judgment_prompt()

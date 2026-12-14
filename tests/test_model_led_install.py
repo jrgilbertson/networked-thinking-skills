@@ -11,7 +11,6 @@ from pathlib import Path
 from shared.scripts.audit_inventory import inventory_vault
 from shared.scripts.collect_model_judgments import CommandRunner, _runner_identity
 from shared.scripts.model_contract import compute_contract_digest, inventory_cache_key
-from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,7 +29,7 @@ class ModelLedInstallTest(unittest.TestCase):
             fake.write_text('''import json,re,sys
 prompt=sys.stdin.read()
 for path in re.findall(r'Use this exact `note_path`: `([^`]+)`',prompt):
- print(json.dumps(dict(schema_version="1.0.0",note_path=path,dimension_adjustments={},findings=[],factual_risk=False,factual_risk_reason=None,fact_check_required=False,evidence=[])))
+ print(json.dumps(dict(note_path=path,dimension_adjustments={},findings=[],factual_risk=False,factual_risk_reason=None,fact_check_required=False,evidence=[])))
 ''')
             environment = dict(os.environ, PYTHONPATH='', PYTHONDONTWRITEBYTECODE='1')
             def run(script, *args):
@@ -48,7 +47,7 @@ for path in re.findall(r'Use this exact `note_path`: `([^`]+)`',prompt):
                 for row in inventory_vault(vault, run_id='synthetic-installed')
             }
             for row in captured:
-                self.assertEqual(row['schema_version'], AUDIT_SCHEMA_VERSION)
+                self.assertNotIn('schema_version', row)
                 self.assertEqual(row['contract_digest'], expected_digest)
                 self.assertEqual(row['contract_digest'], repo_inventory[row['note_path']]['contract_digest'])
             command_template = shlex.join([sys.executable, str(fake)])
@@ -61,7 +60,7 @@ for path in re.findall(r'Use this exact `note_path`: `([^`]+)`',prompt):
             collected = [json.loads(line) for line in (evidence / 'judgments.jsonl').read_text().splitlines()]
             self.assertEqual(len(collected), 13)
             for judgment in collected:
-                self.assertEqual(judgment['schema_version'], AUDIT_SCHEMA_VERSION)
+                self.assertNotIn('schema_version', judgment)
                 self.assertEqual(judgment['contract_digest'], expected_digest)
                 expected_key = inventory_cache_key(
                     repo_inventory[judgment['note_path']],

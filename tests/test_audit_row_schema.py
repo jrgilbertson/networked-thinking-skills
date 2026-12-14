@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import unittest
 
-from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION
+from shared.scripts import schema_validation
 
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "shared" / "schemas" / "audit-row.schema.json"
@@ -22,8 +22,7 @@ class AuditRowSchemaTest(unittest.TestCase):
         self.assertIn("model_judgment", schema["required"])
         self.assertIn({"type": "null"}, schema["properties"]["model_judgment"]["oneOf"])
 
-    def test_schema_uses_unified_3_0_0_and_contract_digest(self):
-        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    def test_per_note_schemas_require_contract_digest_without_manual_versions(self):
         expected_digest = {
             "type": "string",
             "minLength": 64,
@@ -31,17 +30,15 @@ class AuditRowSchemaTest(unittest.TestCase):
             "pattern": "^[a-f0-9]{64}$",
         }
 
-        self.assertEqual(schema["properties"]["schema_version"], {"const": AUDIT_SCHEMA_VERSION})
-        self.assertIn("contract_digest", schema["required"])
-        self.assertEqual(schema["properties"]["contract_digest"], expected_digest)
-        for legacy in ("doctrine_version", "rubric_version", "prompt_version"):
-            self.assertNotIn(legacy, schema["required"])
-            self.assertNotIn(legacy, schema["properties"])
-
-        schemas_dir = SCHEMA_PATH.parent
-        for filename in ("audit-inventory.schema.json", "model-judgment.schema.json"):
-            other = json.loads((schemas_dir / filename).read_text(encoding="utf-8"))
-            self.assertEqual(other["properties"]["contract_digest"], expected_digest)
+        self.assertFalse(hasattr(schema_validation, "AUDIT_SCHEMA_VERSION"))
+        for filename in ("audit-row.schema.json", "audit-inventory.schema.json", "model-judgment.schema.json"):
+            with self.subTest(schema=filename):
+                schema = json.loads((SCHEMA_PATH.parent / filename).read_text(encoding="utf-8"))
+                self.assertIn("contract_digest", schema["required"])
+                self.assertEqual(schema["properties"]["contract_digest"], expected_digest)
+                for legacy in ("schema_version", "doctrine_version", "rubric_version", "prompt_version"):
+                    self.assertNotIn(legacy, schema["required"])
+                    self.assertNotIn(legacy, schema["properties"])
 
 
 if __name__ == "__main__":

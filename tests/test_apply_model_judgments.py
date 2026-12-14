@@ -10,7 +10,6 @@ from shared.scripts.apply_model_judgments import _read_jsonl, compose_inventory,
 from shared.scripts.audit_inventory import inventory_vault
 from shared.scripts.model_contract import inventory_cache_key
 from shared.scripts.schema_validation import (
-    AUDIT_SCHEMA_VERSION,
     ValidationError,
     validate_audit_row,
     validate_audit_run_pair,
@@ -37,7 +36,6 @@ def judgment_for(
     digest = contract_digest if contract_digest is not None else str(item["contract_digest"])
     cache_item = {**item, "contract_digest": digest}
     return {
-        "schema_version": AUDIT_SCHEMA_VERSION,
         "contract_digest": digest,
         "note_path": str(item["note_path"]),
         "dimension_adjustments": dimension_adjustments or {},
@@ -118,7 +116,7 @@ class ApplyModelJudgmentsTest(unittest.TestCase):
         )
 
         changed = next(row for row in rows if row["note_path"] == inventory[0]["note_path"])
-        self.assertEqual(changed["schema_version"], AUDIT_SCHEMA_VERSION)
+        self.assertNotIn("schema_version", changed)
         self.assertEqual(changed["contract_digest"], inventory[0]["contract_digest"])
         self.assertEqual(changed["score"], 85)
         self.assertEqual(changed["priority"], "P3")
@@ -127,7 +125,7 @@ class ApplyModelJudgmentsTest(unittest.TestCase):
         self.assertEqual(changed["cache_status"], "miss")
         self.assertEqual(changed["dimensions"]["dae_quality"], 90)
         self.assertEqual(changed["model_judgment"]["findings"][0]["code"], "weak_analogy")
-        self.assertEqual(manifest["schema_version"], AUDIT_SCHEMA_VERSION)
+        self.assertNotIn("schema_version", manifest)
         self.assertEqual(manifest["model_coverage"]["reviewed"], len(inventory))
         self.assertEqual(manifest["validation_status"], "passed")
 

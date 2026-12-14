@@ -5,7 +5,6 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema_version",
     "run_id",
     "started_at",
     "ended_at",
@@ -22,9 +21,6 @@
     "decisions"
   ],
   "properties": {
-    "schema_version": {
-      "const": "3.0.0"
-    },
     "run_id": {
       "type": "string",
       "minLength": 1

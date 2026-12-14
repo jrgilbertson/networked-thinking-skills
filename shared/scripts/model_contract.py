@@ -17,7 +17,6 @@ from shared.scripts.model_prompt import (
     render_model_judgment_prompt,
 )
 from shared.scripts.schema_validation import (
-    AUDIT_SCHEMA_VERSION,
     DIMENSION_KEYS,
     ValidationError,
     validate_sha256_hex,
@@ -26,7 +25,6 @@ from shared.scripts.schema_validation import (
 
 PROVENANCE_KEYS = {"content_hash", "cache_key", "model_identity", "runner_identity", "run_id"}
 MODEL_JUDGMENT_REQUIRED = {
-    "schema_version",
     "contract_digest",
     "note_path",
     "dimension_adjustments",
@@ -129,8 +127,6 @@ def validate_model_judgment(judgment: dict[str, Any]) -> None:
     if not isinstance(judgment, dict):
         raise ValidationError("model_judgment must be an object")
 
-    if "schema_version" in judgment and judgment["schema_version"] != AUDIT_SCHEMA_VERSION:
-        raise ValidationError(f"model_judgment.schema_version must be {AUDIT_SCHEMA_VERSION}")
     _require_keys(judgment, MODEL_JUDGMENT_REQUIRED, "model_judgment")
     _reject_extra_keys(judgment, MODEL_JUDGMENT_REQUIRED, "model_judgment")
     for key in PROVENANCE_KEYS:

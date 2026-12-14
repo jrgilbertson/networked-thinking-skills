@@ -1,7 +1,7 @@
 ---
 title: Keep atomic-note naming pairs aligned with Obsidian-aware renames
 date: 2026-07-15
-last_updated: 2026-07-18
+last_updated: 2026-12-13
 category: conventions
 module: networked-thinking atomic-note authoring
 problem_type: convention
@@ -104,16 +104,12 @@ section `## Improve In Place`):
   restore the prior state with Obsidian-aware tooling or report the exact
   recovery state rather than claiming success.
 
-Maintain generated artifacts and version metadata as part of the same contract
-change. Canonical generated sources live under `shared/`. The doctrine and
-remediation references synchronize into both installable skill directories,
-while audit-only scripts synchronize into `atomic-note-audit`
-(`ARTIFACT_SPECS` in `shared/scripts/sync_skill_artifacts.py`).
-Because these rules change both doctrine and model-judgment instructions,
-bump `doctrine_version` and `prompt_version` independently (Issue #28
-advanced them to `1.0.4` and `1.0.2`) while leaving the audit-row schema and
-scoring rubric versions unchanged when finding codes and losses do not
-change (`[tool.networked-thinking]` in `pyproject.toml`).
+Update naming rules in the canonical doctrine and model prompt under `shared/`.
+Run `python3 -m shared.scripts.sync_skill_artifacts` to copy the doctrine into
+both skills and the prompt into `atomic-note-audit`. Changes to the doctrine
+or rendered prompt change the `contract_digest` computed by
+`compute_contract_digest()` in `shared/scripts/model_contract.py`, so cached
+judgments based on the old naming rules cannot be reused.
 
 Use synthetic contract fixtures rather than private vault content. Cover
 `Basic`, rendered `Cloze`, plain-prose DAE with optional Anki, aligned and
@@ -142,9 +138,8 @@ rename, applying a Definition change that introduces drift would immediately
 violate the filename contract. Coupling those changes means the note stays
 aligned whether the proposal is accepted or rejected.
 
-Shared-source synchronization and contract-specific versioning keep installed
-skills and audit output explainable. Without synchronized generated copies, the
-repository could document one rule while installed skills teach another.
+Without synchronized generated copies, the repository could document one rule
+while installed skills teach another.
 
 ## When to Apply
 

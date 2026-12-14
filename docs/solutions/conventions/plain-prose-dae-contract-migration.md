@@ -1,7 +1,7 @@
 ---
-title: Plain-Prose DAE Contract Migrations Need Parser, Fixture, and Version Alignment
+title: Plain-Prose DAE Contract Migrations Need Parser, Fixture, and Prompt Alignment
 date: 2026-07-03
-last_updated: 2026-07-03
+last_updated: 2026-12-13
 category: conventions
 module: networked-thinking atomic-note audit
 problem_type: convention
@@ -11,10 +11,10 @@ applies_when:
   - Changing deterministic atomic-note audit rules
   - Changing Networked Thinking atomic-note doctrine
   - Syncing generated skill artifacts from shared sources
-tags: [atomic-notes, dae, doctrine, artifact-sync, contract-versions]
+tags: [atomic-notes, dae, doctrine, artifact-sync, contract-digest]
 ---
 
-# Plain-Prose DAE Contract Migrations Need Parser, Fixture, and Version Alignment
+# Plain-Prose DAE Contract Migrations Need Parser, Fixture, and Prompt Alignment
 
 ## Context
 
@@ -30,23 +30,17 @@ Start from the canonical shared source for generated runtime artifacts. Update s
 
 Keep the deterministic parser contract narrow and explicit. For the plain-prose DAE migration, `has_dae_sections()` became a thin wrapper around `analyze_dae()`, and `analyze_dae()` evaluates accepted shapes rather than raw heading presence. Heading-only DAE can still be extracted by legacy helper tests, but it is no longer a valid non-Anki analysis candidate.
 
-Use existing parser primitives before adding new semantics. The plain-prose candidate reuses the same rendered-word count, paragraph extraction, analogy detection, and `For example,` prefix check that Basic-card parsing already uses. Its body window starts after the H1, skips structural `TARGET DECK:` metadata, and stops before structural Anki `START` or plain trailing `Reference:` / `Sources:` labels, using structural markdown so code-block markers do not terminate the region.
+Use existing parser primitives before adding new semantics. The plain-prose candidate reuses the same rendered-word count, paragraph extraction, analogy detection, and `For example,` prefix check that Basic-card parsing already uses. The parser starts after the H1, skips structural `TARGET DECK:` metadata, and stops at a structural Anki `START` line or a trailing `Appendix:` or `Sources:` label. Markers inside code blocks do not end the region.
 
 Keep component selection paragraph-aware. A plain-prose note needs separate Definition, Analogy, and Example paragraphs in that order. The same `For example,` paragraph should not satisfy both the analogy detector and the example detector, even if it contains wording like `is like`.
 
-Keep quality heuristics shape-aware. Headingless prose cannot reuse `## Definition` / `## Analogy` / `## Example` section word counts, so the DAE analysis should carry the selected component word counts forward. The audit can then preserve `weak_dae` findings for short plain-prose Analogy or Example paragraphs without changing Basic or Cloze card behavior.
+Use `compute_contract_digest()` in `shared/scripts/model_contract.py` to track changes to doctrine, rubric, finding rules, and the rendered prompt. A new `contract_digest` invalidates cached judgments automatically. Changes to parser code alone still need direct regression tests.
 
-Keep version bumps contract-specific. A doctrine-only behavior change should bump the doctrine contract version while leaving schema, rubric, and prompt versions unchanged. Tests should assert those fields separately so future migrations do not collapse them back into one version constant.
-
-Move fixtures before regenerating goldens. Valid synthetic non-Anki notes and the fixture generator should use the new shape before audit JSONL, report, and Base outputs are refreshed. This keeps deterministic golden changes explainable: content hashes and doctrine versions change because the fixture contract changed, not because unrelated scoring logic moved.
-
-Do not widen scope silently while tightening a contract. In this migration, the plan only required plain `Reference:` and `Sources:` trailing-label boundaries because heading-style reference sections had already been normalized out of the source data. Supporting `## Reference` / `## Sources` clamps would have been an unplanned parser contract expansion.
+Update synthetic notes and their generator when the accepted shape changes. Test JSONL and Base output directly in the workflow and Base tests. The only checked-in golden is the Markdown report at `tests/golden/fixture-model-led-report.md`. Refresh it only for an intended report change.
 
 ## Why This Matters
 
-The atomic-note skills are both authoring guidance and executable audit tooling. If the guidance changes without the parser, agents author notes that the audit rejects. If the parser changes without fixtures and goldens, the repo loses deterministic proof that the new contract is intentional. If metadata versions are not split, downstream consumers cannot tell whether schema, doctrine, rubric, or prompt contracts actually changed.
-
-The safer pattern is to make every contract edge visible in the diff: doctrine wording, authoring workflow, parser candidates, audit rows, synthetic examples, generated artifacts, and verification commands.
+The atomic-note skills are both authoring guidance and executable audit tooling. If the guidance changes without the parser, agents author notes that the audit rejects. Parser tests and synthetic fixtures show whether an edit changes the accepted shape. Digest checks keep earlier judgments from masking a change to the guidance.
 
 ## When to Apply
 
@@ -72,7 +66,7 @@ def has_dae_sections(markdown: str) -> bool:
     return analyze_dae(markdown).present
 ```
 
-A complete implementation also needs audit-level tests, not just parser unit tests. Parser tests prove the shape decision; audit tests prove the user-facing finding behavior, such as valid plain-prose notes avoiding `invalid_dae`, overlong plain-prose definitions receiving `definition_too_long`, short component paragraphs receiving `weak_dae`, and optional Anki metadata not being mistaken for the visible Definition.
+Pair parser tests with audit tests. For example, verify that a lowercase DAE opening triggers the exact sentence-case check, while a lowercase list item in the Appendix does not. Use synthetic model judgments to test how the report presents quality findings.
 
 ## Related
 

@@ -22,7 +22,7 @@ from shared.scripts.collect_model_judgments import (
     render_batch_prompt,
 )
 from shared.scripts.model_contract import compute_contract_digest, inventory_cache_key
-from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION, ValidationError
+from shared.scripts.schema_validation import ValidationError
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +44,6 @@ def write_fixture_inventory(tmp_path: Path, *, limit: int | None = None) -> tupl
 def judgment_for(note_path: str, *, findings: list[dict[str, object]] | None = None) -> dict[str, object]:
     factual_risk = any(finding.get("code") == "factual_risk" for finding in findings or [])
     return {
-        "schema_version": "1.0.0",
         "note_path": note_path,
         "dimension_adjustments": {},
         "findings": findings or [],
@@ -67,7 +66,6 @@ def stored_judgment_for(
     cache_row = {**row, "contract_digest": digest}
     return {
         **judgment_for(str(row["note_path"])),
-        "schema_version": AUDIT_SCHEMA_VERSION,
         "contract_digest": digest,
         "content_hash": str(row["content_hash"]),
         "cache_key": inventory_cache_key(
@@ -371,7 +369,6 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                 "prompt = sys.stdin.read()\n"
                 "for note_path in re.findall(r'Use this exact `note_path`: `([^`]+)`\\.', prompt):\n"
                 "    print(json.dumps({\n"
-                "        'schema_version': '1.0.0',\n"
                 "        'note_path': note_path,\n"
                 "        'dimension_adjustments': {},\n"
                 "        'findings': [],\n"
@@ -420,7 +417,6 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                 "with open(output, 'w', encoding='utf-8') as handle:\n"
                 "    for note_path in re.findall(r'Use this exact `note_path`: `([^`]+)`\\.', prompt):\n"
                 "        print(json.dumps({\n"
-                "            'schema_version': '1.0.0',\n"
                 "            'note_path': note_path,\n"
                 "            'dimension_adjustments': {},\n"
                 "            'findings': [],\n"
@@ -523,6 +519,10 @@ class CollectModelJudgmentsTest(unittest.TestCase):
             self.assertIn("completed=3", stdout.getvalue())
             stored = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(len(stored), 3)
+            for judgment in stored:
+                self.assertNotIn("schema_version", judgment)
+            status = json.loads(output.with_suffix(".status.json").read_text(encoding="utf-8"))
+            self.assertNotIn("schema_version", status)
             self.assertEqual(
                 [judgment["contract_digest"] for judgment in stored],
                 [compute_contract_digest()] * len(rows),
@@ -601,6 +601,53 @@ class CollectModelJudgmentsTest(unittest.TestCase):
                     limit=1,
                     runner=runner,
                 )
+
+    def test_legacy_runner_output_fails_after_split_without_storing_judgments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            rows, inventory_path = write_fixture_inventory(directory, limit=2)
+            legacy = [dict(judgment_for(row["note_path"]), schema_version="1.0.0") for row in rows]
+            runner = FakeRunner([jsonl_for(legacy), jsonl_for(legacy[:1])])
+            output = directory / "judgments.jsonl"
+
+            with redirect_stdout(io.StringIO()), self.assertRaisesRegex(
+                ValidationError, "unsupported keys: schema_version"
+            ):
+                collect_model_judgments(
+                    vault_root=FIXTURE_VAULT,
+                    inventory_jsonl=inventory_path,
+                    output_jsonl=output,
+                    raw_dir=directory / "raw",
+                    max_notes=2,
+                    max_chars=100_000,
+                    runner=runner,
+                )
+            self.assertEqual(len(runner.prompts), 2)
+            self.assertEqual(output.read_text(encoding="utf-8"), "")
+            status = json.loads(output.with_suffix(".status.json").read_text(encoding="utf-8"))
+            self.assertEqual(status["states"][rows[0]["note_path"]]["status"], "failed")
+
+    def test_legacy_resumed_judgment_fails_before_runner_invocation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            rows, inventory_path = write_fixture_inventory(directory, limit=1)
+            runner = FakeRunner([])
+            output = directory / "judgments.jsonl"
+            legacy = dict(stored_judgment_for(rows[0], runner=runner), schema_version="3.0.0")
+            output.write_text(jsonl_for([legacy]), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValidationError, "unsupported keys: schema_version"):
+                collect_model_judgments(
+                    vault_root=FIXTURE_VAULT,
+                    inventory_jsonl=inventory_path,
+                    output_jsonl=output,
+                    raw_dir=directory / "raw",
+                    max_notes=1,
+                    max_chars=100_000,
+                    runner=runner,
+                    model_identity="synthetic-model",
+                )
+            self.assertEqual(output.read_text(encoding="utf-8"), jsonl_for([legacy]))
 
     def test_collect_model_judgments_splits_and_retries_invalid_batch(self):
         with tempfile.TemporaryDirectory() as tmp:
