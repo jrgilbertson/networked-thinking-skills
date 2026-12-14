@@ -5,7 +5,7 @@ from pathlib import Path
 
 from shared.scripts.audit_inventory import inventory_vault, evidence_directory
 from shared.scripts.model_contract import compute_contract_digest
-from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION, ValidationError, validate_inventory_row
+from shared.scripts.schema_validation import ValidationError, validate_inventory_row
 
 
 class FakeAnki:
@@ -35,7 +35,7 @@ class AuditInventoryTest(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             row = rows[0]
             validate_inventory_row(row)
-            self.assertEqual(row['schema_version'], AUDIT_SCHEMA_VERSION)
+            self.assertNotIn('schema_version', row)
             self.assertEqual(row['contract_digest'], compute_contract_digest())
             self.assertNotIn('score', row)
             self.assertNotIn('findings', row)

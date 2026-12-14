@@ -13,7 +13,6 @@ class ValidationError(Exception):
     pass
 
 
-AUDIT_SCHEMA_VERSION = "3.0.0"
 SHA256_HEX_RE = re.compile(r"^[a-f0-9]{64}$")
 
 MODEL_REVIEW_STATES = ("reviewed", "pending", "failed", "unavailable", "stale")
@@ -45,7 +44,6 @@ RECOMMENDATION_MODES = set(FINDING_RECOMMENDATION_MODES.values())
 
 INVENTORY_REQUIRED = {
     "artifact_type",
-    "schema_version",
     "run_id",
     "note_path",
     "note_link",
@@ -58,7 +56,6 @@ INVENTORY_REQUIRED = {
     "integrity_checks",
 }
 AUDIT_ROW_REQUIRED = {
-    "schema_version",
     "run_id",
     "row_status",
     "review_status",
@@ -83,7 +80,6 @@ AUDIT_ROW_REQUIRED = {
 }
 AUDIT_ROW_ALLOWED = AUDIT_ROW_REQUIRED | {"created_time", "factual_risk_reason"}
 RUN_MANIFEST_REQUIRED = {
-    "schema_version",
     "run_id",
     "started_at",
     "ended_at",
@@ -260,8 +256,6 @@ def _count_priority_field(rows: list[dict[str, Any]]) -> dict[str, int]:
 def validate_inventory_row(row: dict[str, Any]) -> None:
     if not isinstance(row, dict) or row.get("artifact_type") != "audit_inventory":
         raise ValidationError("expected unscored inventory; run audit_inventory, not a baseline audit")
-    if "schema_version" in row and row["schema_version"] != AUDIT_SCHEMA_VERSION:
-        raise ValidationError("unsupported inventory schema_version")
     _require_keys(row, INVENTORY_REQUIRED)
     _reject_extra_keys(row, INVENTORY_REQUIRED, "inventory")
     for key in INVENTORY_REQUIRED - {"content", "config_snapshot", "integrity_checks"}:
@@ -279,12 +273,10 @@ def validate_inventory_row(row: dict[str, Any]) -> None:
 def validate_audit_row(row: dict[str, Any], *, default_scan: bool) -> None:
     if not isinstance(row, dict):
         raise ValidationError("row must be an object")
-    if "schema_version" in row and row["schema_version"] != AUDIT_SCHEMA_VERSION:
-        raise ValidationError("unsupported audit row schema_version")
     _require_keys(row, AUDIT_ROW_REQUIRED)
     _reject_extra_keys(row, AUDIT_ROW_ALLOWED, "row")
 
-    for key in ("schema_version", "run_id", "note_path", "content_hash", "modified_time"):
+    for key in ("run_id", "note_path", "content_hash", "modified_time"):
         _validate_non_empty_string(row[key], key)
     validate_sha256_hex(row["contract_digest"], "contract_digest")
     _safe_note_path(row["note_path"])
@@ -347,12 +339,10 @@ def validate_audit_row(row: dict[str, Any], *, default_scan: bool) -> None:
 def validate_run_manifest(manifest: dict[str, Any]) -> None:
     if not isinstance(manifest, dict):
         raise ValidationError("manifest must be an object")
-    if "schema_version" in manifest and manifest["schema_version"] != AUDIT_SCHEMA_VERSION:
-        raise ValidationError("unsupported manifest schema_version")
     _require_keys(manifest, RUN_MANIFEST_REQUIRED)
     _reject_extra_keys(manifest, RUN_MANIFEST_REQUIRED, "manifest")
 
-    for key in ("schema_version", "run_id", "started_at", "ended_at", "audit_mode"):
+    for key in ("run_id", "started_at", "ended_at", "audit_mode"):
         _validate_non_empty_string(manifest[key], key)
 
     if not isinstance(manifest["config_snapshot"], dict):
@@ -436,8 +426,6 @@ def validate_audit_run_pair(rows: list[dict[str, Any]], manifest: dict[str, Any]
     if len(paths) != len(set(paths)):
         raise ValidationError("duplicate audit row note_path")
 
-    if any(row.get("schema_version") != AUDIT_SCHEMA_VERSION for row in rows):
-        raise ValidationError("manifest and row contract versions differ")
     if manifest["model_coverage"] != {
         state: sum(r["review_status"] == state for r in rows) for state in MODEL_REVIEW_STATES
     }:

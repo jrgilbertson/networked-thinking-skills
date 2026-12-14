@@ -30,7 +30,7 @@ from shared.scripts.markdown_parse import (
     extract_wikilinks,
 )
 from shared.scripts.model_contract import compute_contract_digest
-from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION, ValidationError, validate_inventory_row
+from shared.scripts.schema_validation import ValidationError, validate_inventory_row
 from shared.scripts.verify_anki_notes import ANKI_ID_RE, AnkiConnectClient, _visible_field_text
 
 
@@ -189,7 +189,6 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
         label = re.sub(r"^\d{12,14}\s+", "", path.stem).replace("|", " ").replace("]", "")
         row = dict(
             artifact_type="audit_inventory",
-            schema_version=AUDIT_SCHEMA_VERSION,
             run_id=run_id,
             note_path=note_path,
             note_link=f"[[{PurePosixPath(note_path).with_suffix('')}|{label}]]",

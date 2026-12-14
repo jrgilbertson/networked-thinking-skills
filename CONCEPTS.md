@@ -43,7 +43,7 @@ A 64-character lowercase SHA-256 hex digest computed lazily from normalized **Do
 A LaTeX command that reached the vault as the control character its escape sequence decodes to, such as `\times` stored as a tab followed by `imes`. The Obsidian CLI decodes `\t` and `\n` in its `content=` argument, so commands whose names start with `t` or `n` are the ones at risk. **Exact Integrity Check** capture (`literal_corruption`) names the command it reconstructs, which is also the repair.
 
 ### Model Judgment Runner
-A local agent invocation path for model judgment collection that executes the shared audit prompt and returns validated model judgment objects while the shared collector validates results against schema `3.0.0` and the live **Contract Digest**.
+A local agent that runs the shared prompt and returns one judgment per note. The collector stamps each judgment with the **Contract Digest** from the verified inventory and checks the result against the strict model judgment schema.
 
 ### Runner Adapter
 The runner-specific boundary that owns prompt handoff, agent command invocation, final response capture, raw logs, and safety flags while leaving batching, parsing, validation, and retry behavior to the shared collector.

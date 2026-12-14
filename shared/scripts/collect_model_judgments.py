@@ -25,7 +25,6 @@ from shared.scripts.model_prompt import (
 )
 from shared.scripts.obsidian_adapter import ObsidianTransportError
 from shared.scripts.schema_validation import (
-    AUDIT_SCHEMA_VERSION,
     ValidationError,
     validate_inventory_row,
 )
@@ -239,7 +238,6 @@ def collect_model_judgments(
         raise
     finally:
         status = dict(
-            schema_version="1.0.0",
             run_id=rows[0]["run_id"] if rows else "empty",
             states=states,
             errors=errors,
@@ -520,7 +518,6 @@ def _validated_batch_judgments(
         stored_judgment = {
             **judgment,
             **row["_provenance"],
-            "schema_version": AUDIT_SCHEMA_VERSION,
             "contract_digest": row["contract_digest"],
         }
         validate_model_judgment(stored_judgment)

@@ -97,7 +97,6 @@ def render_model_judgment_prompt() -> str:
             "",
             "```json",
             "{",
-            '  "schema_version": "1.0.0",',
             '  "note_path": "Atomic Notes/example.md",',
             '  "dimension_adjustments": {},',
             '  "findings": [',

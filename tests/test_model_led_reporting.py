@@ -14,6 +14,7 @@ from shared.scripts.reporting import render_markdown_report
 from shared.scripts.base_generation import render_base
 from shared.scripts.record_audit_outcome import prepare_outcome
 from shared.scripts.audit_review_report import ReviewError, parse_report, note_target, render_report
+from tests.test_apply_model_judgments import judgment_for
 
 
 class ReportRunner:
@@ -23,7 +24,7 @@ class ReportRunner:
         for path in re.findall(r'Use this exact `note_path`: `([^`]+)`', prompt):
             number = int(Path(path).stem.split()[-1])
             code = 'multi_note' if number < 2 else ('not_atomic' if number < 4 else ('title_body_mismatch' if number == 4 else None))
-            output.append(dict(schema_version='1.0.0', note_path=path, dimension_adjustments={},
+            output.append(dict(note_path=path, dimension_adjustments={},
                 findings=[dict(code=code, message='This synthetic note needs a focused change.')] if code else [],
                 factual_risk=False, factual_risk_reason=None, fact_check_required=False, evidence=[]))
         output_path.write_text('\n'.join(json.dumps(j) for j in output))
@@ -166,6 +167,25 @@ class ModelLedReportingTest(unittest.TestCase):
             self.assertNotIn("Add YAML frontmatter with the note's metadata.", opening)
             self.assertIn('Add the required frontmatter.', opening)
 
+    def test_sentence_case_action_prefers_failed_exact_check_with_model_fallback(self):
+        advice = 'Capitalize the first visible letter of the affected DAE sentence.'
+        finding = dict(code='dae_sentence_case', message=advice)
+        for first_word, label in [('a', 'Exact integrity check.'), ('A', 'Note quality.')]:
+            with self.subTest(first_word=first_word), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                note = root / 'Atomic Notes' / 'Retry.md'
+                note.parent.mkdir()
+                note.write_text(f'---\ntitle: Retry\n---\n# Retry\n\n{first_word} retry repeats an operation.\n',
+                                encoding='utf-8')
+                inventory = inventory_vault(root, run_id='sentence-case', parent_targets={'Retry'})
+                judgment = judgment_for(inventory[0], findings=[finding])
+                rows, manifest = compose_inventory(inventory, [judgment], vault_root=root)
+                report = render_markdown_report(rows, manifest)
+                opening = report.split('## Recommendation')[1].split('## Coverage')[0]
+                self.assertEqual(opening.count(advice), 1)
+                actions = parse_report(report).items[0].actions
+                self.assertEqual([action.text for action in actions], [f'**{advice}** {label}'])
+
     def test_regeneration_recovers_ids_and_keeps_source_revisions_pending(self):
         with tempfile.TemporaryDirectory() as d:
             _, rows, manifest, _ = self.fixture(Path(d), count=5)
@@ -302,7 +322,6 @@ class ModelLedReportingTest(unittest.TestCase):
             )
             judgments = [
                 {
-                    'schema_version': item['schema_version'],
                     'contract_digest': item['contract_digest'],
                     'run_id': item['run_id'],
                     'note_path': item['note_path'],

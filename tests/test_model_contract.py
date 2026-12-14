@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 import shared.scripts.model_contract as model_contract
 from shared.scripts.model_contract import (
-    AUDIT_SCHEMA_VERSION,
     _normalize_reference_markdown,
     build_cache_key,
     compute_contract_digest,
@@ -40,7 +39,6 @@ BASE_CACHE_KEY_ARGS = {
 }
 
 VALID_JUDGMENT = {
-    "schema_version": AUDIT_SCHEMA_VERSION,
     "contract_digest": SAMPLE_DIGEST,
     "note_path": CLEAN_NOTE_PATH,
     "dimension_adjustments": {
@@ -193,10 +191,9 @@ class ModelContractTest(unittest.TestCase):
         validate_model_judgment(deepcopy(VALID_JUDGMENT))
 
     def test_legacy_schema_version_or_prompt_version_fails(self):
-        v2 = deepcopy(VALID_JUDGMENT)
-        v2["schema_version"] = "2.0.0"
-        with self.assertRaises(ValidationError):
-            validate_model_judgment(v2)
+        for version in ("1.0.0", "2.0.0", "3.0.0"):
+            with self.subTest(version=version), self.assertRaisesRegex(ValidationError, "unsupported keys: schema_version"):
+                validate_model_judgment(dict(VALID_JUDGMENT, schema_version=version))
 
         legacy_key = deepcopy(VALID_JUDGMENT)
         legacy_key["prompt_version"] = "2.0.1"
@@ -245,10 +242,9 @@ class ModelContractTest(unittest.TestCase):
         with self.assertRaises(ValidationError):
             validate_model_judgment(judgment)
 
-    def test_schema_requires_3_0_0_contract_digest_and_excerpt_reason_evidence(self):
+    def test_schema_requires_contract_digest_and_excerpt_reason_evidence(self):
         schema = json.loads(MODEL_JUDGMENT_SCHEMA_PATH.read_text(encoding="utf-8"))
 
-        self.assertEqual(schema["properties"]["schema_version"]["const"], AUDIT_SCHEMA_VERSION)
         self.assertIn("contract_digest", schema["required"])
         self.assertNotIn("prompt_version", schema["required"])
         self.assertNotIn("prompt_version", schema["properties"])

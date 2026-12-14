@@ -12,7 +12,6 @@ from shared.scripts.prepare_model_judgment import (
     prepare_collector_input,
     render_model_judgment_request,
 )
-from shared.scripts.schema_validation import AUDIT_SCHEMA_VERSION
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +60,7 @@ class PrepareModelJudgmentTest(unittest.TestCase):
 
         rows = [json.loads(line) for line in collector_input.splitlines()]
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["schema_version"], AUDIT_SCHEMA_VERSION)
+        self.assertNotIn("schema_version", rows[0])
         self.assertEqual(rows[0]["note_path"], NOTE_PATH)
         self.assertEqual(rows[0]["contract_digest"], compute_contract_digest())
 

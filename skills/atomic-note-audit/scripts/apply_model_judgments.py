@@ -16,7 +16,6 @@ from finding_codes import FINDING_MESSAGES, FINDING_RECOMMENDATION_MODES
 from model_contract import inventory_cache_key, validate_model_judgment
 from obsidian_adapter import ObsidianTransportError
 from schema_validation import (
-    AUDIT_SCHEMA_VERSION,
     DIMENSION_KEYS,
     MODEL_REVIEW_STATES,
     ROW_STATUS_COUNT_KEYS,
@@ -271,7 +270,6 @@ def compose_inventory(
             if k not in {"artifact_type", "content", "audit_mode", "integrity_checks"}
         }
         row.update(
-            schema_version=AUDIT_SCHEMA_VERSION,
             row_status=row_status,
             review_status=state,
             score=score,
@@ -295,7 +293,6 @@ def compose_inventory(
         rows.append(row)
     now = _utc_now()
     manifest = dict(
-        schema_version=AUDIT_SCHEMA_VERSION,
         run_id=inventory[0]["run_id"] if inventory else "empty",
         started_at=now,
         ended_at=now,

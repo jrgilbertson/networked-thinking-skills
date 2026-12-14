@@ -43,12 +43,13 @@ in `skills/`, and tests in `tests/`.
 
 ## Contracts, Schemas, And Runners
 
-- Keep package SemVer in `[project].version` in `pyproject.toml`, unified audit JSON
-  schema versioning in `AUDIT_SCHEMA_VERSION = "3.0.0"` (`schema_validation.py`,
-  matched by the four active JSON schemas), and published Markdown report format in
-  `FORMAT_VERSION = "1.0.0"` (`audit_review_report.py`). Track semantic-contract
-  staleness via lazy SHA-256 `compute_contract_digest()` in `model_contract.py`
-  rather than manual version keys in `pyproject.toml`.
+- Keep package SemVer in `[project].version` in `pyproject.toml`, the published
+  Markdown report format in `FORMAT_VERSION = "1.0.0"` (`audit_review_report.py`),
+  and explicit versions on durable configs and remediation plans.
+- Inventory rows, model judgments, audit rows, and run manifests are temporary.
+  Keep their schemas strict (`additionalProperties: false`). The three per-note
+  objects carry `contract_digest`, a lazy SHA-256 from `compute_contract_digest()`
+  in `model_contract.py` that invalidates cached judgments when guidance changes.
 - Validate JSON inputs strictly with `_require_keys` and `_reject_extra_keys`
   (`schema_validation.py`, `model_contract.py`), using `type(value) is int` so booleans
   never pass as integers.
@@ -57,7 +58,8 @@ in `skills/`, and tests in `tests/`.
   (`RETRYABLE_BATCH_ERRORS`: `ValidationError`, `subprocess.TimeoutExpired`), and
   reject runner-specific flags on incompatible runners.
 - Serialize JSON/JSONL artifacts with `sort_keys=True` (`indent=2` for manifests and
-  status files) so `tests/golden/` outputs stay deterministic.
+  status files) for reproducible output. The only golden file is the Markdown
+  report at `tests/golden/fixture-model-led-report.md`.
 
 ## Tests And Synthetic Fixtures
 

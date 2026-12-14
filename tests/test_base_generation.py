@@ -55,6 +55,30 @@ class BaseGenerationTest(unittest.TestCase):
         self.assertNotIn('file.path == "Atomic Notes/Note 006.md"', no_changes_section)
         self.assertIn('file.path == "Atomic Notes/Note 006.md"', unreviewed_section)
 
+    def test_missing_parent_candidates_include_each_finding_or_failed_check_once(self):
+        failed = {"code": "parent_link", "status": "failed"}
+        passed = {"code": "parent_link", "status": "passed"}
+        finding = {"code": "missing_parent"}
+        rows = [
+            {"note_path": "Exact.md", "integrity_checks": [failed], "findings": []},
+            {"note_path": "Pending.md", "integrity_checks": [failed], "review_status": "pending"},
+            {"note_path": "Model.md", "integrity_checks": [passed], "findings": [finding]},
+            {"note_path": "Both.md", "integrity_checks": [failed], "findings": [finding]},
+            {"note_path": "Passed.md", "integrity_checks": [passed]},
+            {"note_path": "Stale.md", "integrity_checks": [{"code": "parent_link", "status": "not_checked"}]},
+            {"note_path": "Other.md", "integrity_checks": [{"code": "frontmatter", "status": "failed"}]},
+            {"note_path": "Minimal.md"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "results.jsonl"
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            base = render_base(str(path))
+
+        view = base.split('name: "Missing Parent Candidates"')[1].split("  - type:")[0]
+        self.assertEqual(view.count("file.path =="), 4)
+        for name in ("Exact", "Pending", "Model", "Both"):
+            self.assertIn(f'file.path == "{name}.md"', view)
+
     def test_render_base_escapes_quoted_note_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             jsonl_path = Path(tmp) / "audit.jsonl"

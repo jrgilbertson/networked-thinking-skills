@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from shared.scripts.finding_codes import ALLOWED_FINDING_CODES, FINDING_RECOMMENDATION_MODES
 from shared.scripts.schema_validation import (
-    AUDIT_SCHEMA_VERSION,
     ValidationError,
     validate_audit_row,
     validate_audit_run_pair,
@@ -28,7 +27,6 @@ SAMPLE_DIGEST = "a" * 64
 ALT_DIGEST = "b" * 64
 
 VALID_EMBEDDED_MODEL_JUDGMENT = {
-    "schema_version": AUDIT_SCHEMA_VERSION,
     "contract_digest": SAMPLE_DIGEST,
     "note_path": "Atomic Notes/202601010101 Example.md",
     "dimension_adjustments": {"clarity": -5},
@@ -56,7 +54,6 @@ VALID_EMBEDDED_MODEL_JUDGMENT = {
 }
 
 VALID_ROW = {
-    "schema_version": AUDIT_SCHEMA_VERSION,
     "run_id": "run-1",
     "row_status": "complete",
     "review_status": "reviewed",
@@ -88,7 +85,6 @@ VALID_ROW = {
 }
 
 VALID_MANIFEST = {
-    "schema_version": AUDIT_SCHEMA_VERSION,
     "run_id": "run-1",
     "started_at": "2026-06-05T12:00:00Z",
     "ended_at": "2026-06-05T12:00:01Z",
@@ -132,11 +128,11 @@ class SchemaValidationTest(unittest.TestCase):
         validate_audit_row(deepcopy(VALID_ROW), default_scan=True)
 
     def test_legacy_row_versions_fail(self):
-        for version in ("1.0.0", "2.0.0"):
+        for version in ("1.0.0", "2.0.0", "3.0.0"):
             with self.subTest(version=version):
                 row = deepcopy(VALID_ROW)
                 row["schema_version"] = version
-                with self.assertRaises(ValidationError):
+                with self.assertRaisesRegex(ValidationError, "unsupported keys: schema_version"):
                     validate_audit_row(row, default_scan=True)
 
     def test_legacy_version_keys_fail(self):
@@ -187,11 +183,12 @@ class SchemaValidationTest(unittest.TestCase):
             validate_audit_row(row, default_scan=True)
 
     def test_old_embedded_model_judgment_fails(self):
-        row = deepcopy(VALID_ROW)
-        row["model_judgment"]["schema_version"] = "2.0.0"
-
-        with self.assertRaises(ValidationError):
-            validate_audit_row(row, default_scan=True)
+        for version in ("1.0.0", "2.0.0", "3.0.0"):
+            with self.subTest(version=version):
+                row = deepcopy(VALID_ROW)
+                row["model_judgment"]["schema_version"] = version
+                with self.assertRaisesRegex(ValidationError, "unsupported keys: schema_version"):
+                    validate_audit_row(row, default_scan=True)
 
     def test_malformed_embedded_model_judgment_fails(self):
         row = deepcopy(VALID_ROW)
@@ -379,11 +376,11 @@ class SchemaValidationTest(unittest.TestCase):
         validate_run_manifest(deepcopy(VALID_MANIFEST))
 
     def test_legacy_run_manifest_versions_fail(self):
-        for version in ("1.0.0", "2.0.0"):
+        for version in ("1.0.0", "2.0.0", "3.0.0"):
             with self.subTest(version=version):
                 manifest = deepcopy(VALID_MANIFEST)
                 manifest["schema_version"] = version
-                with self.assertRaises(ValidationError):
+                with self.assertRaisesRegex(ValidationError, "unsupported keys: schema_version"):
                     validate_run_manifest(manifest)
 
     def test_run_manifest_missing_required_key_fails(self):
@@ -400,7 +397,6 @@ class SchemaValidationTest(unittest.TestCase):
 
     def test_run_manifest_schema_requires_priority_counts_keys(self):
         schema = json.loads(RUN_MANIFEST_SCHEMA_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(schema["properties"]["schema_version"], {"const": AUDIT_SCHEMA_VERSION})
         self.assertEqual(
             schema["$defs"]["priority_counts"]["required"],
             ["P0", "P1", "P2", "P3", "no_change", "unreviewed"],
