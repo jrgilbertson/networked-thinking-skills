@@ -17,7 +17,6 @@
     "pending_model",
     "dimensions",
     "findings",
-    "recommendations",
     "model_judgment",
     "cache_status",
     "factual_risk",
@@ -98,12 +97,6 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/finding"
-      }
-    },
-    "recommendations": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/recommendation"
       }
     },
     "cache_status": {
@@ -224,23 +217,6 @@
             "factual_risk"
           ],
           "minLength": 1
-        },
-        "message": {
-          "type": "string",
-          "minLength": 1
-        }
-      }
-    },
-    "recommendation": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "mode",
-        "message"
-      ],
-      "properties": {
-        "mode": {
-          "$ref": "remediation-plan.schema.json#/properties/mode"
         },
         "message": {
           "type": "string",

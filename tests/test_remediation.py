@@ -19,40 +19,16 @@ from shared.scripts.obsidian_adapter import (
     ObsidianAdapter,
     build_replace_in_note_code,
 )
-from shared.scripts.remediate_notes import execute_plan
+from shared.scripts.remediate_notes import execute_repairs
 from shared.scripts.remediation import (
     RemediationError,
     _commands_repaired_by,
     assert_repair_landed,
-    build_dry_run_manifest,
-    validate_executable_plan,
-    validate_plan,
+    validate_repairs,
 )
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_PATH = REPO_ROOT / "shared" / "schemas" / "remediation-plan.schema.json"
-
-APPROVED_PLAN = {
-    "plan_version": "1.0.0",
-    "audit_run_id": "run-1",
-    "mode": "split-multi-note",
-    "operations": [
-        {
-            "note_path": "Atomic Notes/202601010103 Multi note bundle.md",
-            "operation": "split",
-            "priority": "P0",
-            "approved": True,
-            "delete_original": True,
-            "proposed_outputs": [
-                {
-                    "note_path": "Atomic Notes/202601010110 First bundled idea.md",
-                    "content": "# First bundled idea\n",
-                }
-            ],
-        }
-    ],
-}
 
 
 CORRUPTED_NOTE = "# Ratio\n\nThe product is $2\times2\times7$.\n"
@@ -127,26 +103,14 @@ class FakeObsidianApp(ObsidianAdapter):
         return CommandResult(ok=False, stdout="", stderr=f"unknown action: {payload['action']}", returncode=2)
 
 
-def edit_operation(note_path: str, **overrides) -> dict:
-    operation = {
-        "operation": "edit",
+def repair(note_path: str, **overrides) -> dict:
+    return {
         "note_path": note_path,
-        "priority": "P1",
         "approved": True,
         "find": "\times",
         "replace": "\\times",
         "expected_occurrences": 2,
-    }
-    operation.update(overrides)
-    return operation
-
-
-def execute_plan_fixture(operations: list[dict], mode: str = "improve-in-place") -> dict:
-    return {
-        "plan_version": "1.0.0",
-        "audit_run_id": "run-latex-1",
-        "mode": mode,
-        "operations": operations,
+        **overrides,
     }
 
 
@@ -155,6 +119,7 @@ class ExecutePathTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
         (self.root / "Atomic Notes").mkdir(parents=True)
 
     def write_note(self, name: str, content: str = CORRUPTED_NOTE) -> str:
@@ -162,13 +127,171 @@ class ExecutePathTest(unittest.TestCase):
         (self.root / note_path).write_bytes(content.encode("utf-8"))
         return note_path
 
+    def spec_args(self, spec) -> list[str]:
+        path = self.root / "repairs.json"
+        path.write_text(json.dumps(spec), encoding="utf-8")
+        return ["--spec", str(path), "--vault", "test-vault"]
+
+    def assert_invalid_spec(self, spec, reason: str):
+        with self.assertRaisesRegex(RemediationError, reason):
+            validate_repairs(spec)
+        with patch.object(remediate_notes, "ObsidianAdapter") as adapter:
+            with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                self.assertEqual(remediate_notes.main(self.spec_args(spec)), 1)
+        self.assertIn(reason, stderr.getvalue())
+        self.assertIn("dispatched_note_count=0", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+        adapter.assert_not_called()
+
+    def test_legacy_plans_and_non_repair_fields_are_rejected_before_any_read(self):
+        path = self.write_note("Untouched.md")
+        self.assert_invalid_spec(
+            {"plan_version": "1.0.0", "mode": "improve-in-place", "operations": [repair(path)]},
+            "array",
+        )
+        for entry, key in (
+            ({"operation": "delete", "note_path": path}, "operation"),
+            ({"operation": "delete", "note_path": path, "approved": True}, "operation"),
+            ({"operation": "split", "note_path": path, "approved": True}, "operation"),
+            (repair(path, operation="edit"), "operation"),
+            (repair(path, operation_type="edit"), "operation_type"),
+            (repair(path, delete_original=True), "delete_original"),
+            (repair(path, priority="P1"), "priority"),
+        ):
+            with self.subTest(entry=entry):
+                self.assert_invalid_spec([repair(path), entry], key)
+        self.assertEqual((self.root / path).read_bytes(), CORRUPTED_NOTE.encode())
+
+    def test_repairs_require_all_five_fields_and_exact_types(self):
+        entry = repair("Atomic Notes/Unchecked.md")
+        for key in entry:
+            with self.subTest(missing=key):
+                self.assert_invalid_spec([{k: v for k, v in entry.items() if k != key}], key)
+        self.assert_invalid_spec([None], "object")
+        for key, invalid, reason in (
+            ("approved", [False, 1, "true"], "approval"),
+            ("find", ["", 1], "find"),
+            ("replace", ["", 1], "replace"),
+            ("expected_occurrences", [True, 0, -1, "1", 1.0], "expected_occurrences"),
+        ):
+            for value in invalid:
+                with self.subTest(key=key, value=value):
+                    self.assert_invalid_spec([entry, {**entry, key: value}], reason)
+
+    def test_unsafe_note_paths_are_rejected_before_any_read(self):
+        for path in (
+            None, "", "/abs.md", "../escape.md", "Notes/../escape.md", "Notes/./same.md",
+            "Notes//same.md", "Atomic Notes\\bad.md", "C:/bad.md", "Atomic Notes/not-md.txt",
+            "line\nbreak.md", "tab\tname.md", "nul\x00.md", "del\x7f.md",
+        ):
+            with self.subTest(path=path):
+                self.assert_invalid_spec([repair("Atomic Notes/First.md"), repair(path)], "note_path")
+
+    def test_execution_uses_the_validated_snapshot(self):
+        first = self.write_note("First.md")
+        second = self.write_note("Second.md")
+        repairs = [repair(first), repair(second)]
+        adapter = FakeObsidianApp(self.root)
+
+        def mutate_original(path):
+            if path == first:
+                repairs[1]["replace"] = "unexpected"
+                repairs.clear()
+
+        written = execute_repairs(repairs, adapter, vault="test-vault", on_written=mutate_original)
+        self.assertEqual(written, [first, second])
+        self.assertEqual((self.root / second).read_bytes(), CLEAN_NOTE.encode())
+
+    def test_execution_refuses_a_blank_vault_before_any_read(self):
+        adapter = FakeObsidianApp(self.root)
+        with self.assertRaisesRegex(RemediationError, "vault"):
+            execute_repairs([repair("Atomic Notes/Untouched.md")], adapter, vault=" ")
+        self.assertEqual(adapter.calls, [])
+
+    def test_cli_requires_spec_and_nonblank_vault_and_refuses_retired_flags(self):
+        valid = self.spec_args([])
+        for args, flag in (
+            (valid[:2], "--vault"),
+            (valid[2:], "--spec"),
+            (valid[:3] + [""], "--vault"),
+            (valid[:3] + ["  "], "--vault"),
+            (valid + ["--destructive-allowed"], "--destructive-allowed"),
+            (valid + ["--execute"], "--execute"),
+            (valid + ["--plan", "old.json"], "--plan"),
+            (valid + ["--manifest", "out.json"], "--manifest"),
+        ):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as raised:
+                    remediate_notes.main(args)
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn(flag, stderr.getvalue())
+
+    def test_cli_handles_missing_or_invalid_spec_file_without_reading_notes(self):
+        path = self.root / "bad.json"
+        for content in (None, b"[", b"\xff"):
+            with self.subTest(content=content), patch.object(remediate_notes, "ObsidianAdapter") as adapter:
+                if content is not None:
+                    path.write_bytes(content)
+                with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                    code = remediate_notes.main(["--spec", str(path), "--vault", "test-vault"])
+                self.assertEqual(code, 1)
+                self.assertNotIn("Traceback", stderr.getvalue())
+                self.assertIn("dispatched_note_count=0", stderr.getvalue())
+                adapter.assert_not_called()
+
+    def test_cli_reports_both_repair_and_distinct_note_counts(self):
+        path = self.write_note("Both.md", "# T\n\n$2\times7$ and $a\neq b$\n")
+        entries = [
+            repair(path, expected_occurrences=1),
+            repair(path, find="\neq", replace="\\neq", expected_occurrences=1),
+        ]
+        adapter = FakeObsidianApp(self.root)
+        with patch.object(remediate_notes, "ObsidianAdapter", return_value=adapter) as make_adapter:
+            with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                code = remediate_notes.main([*self.spec_args(entries), "--obsidian-binary", "custom-cli"])
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout.getvalue().splitlines(), ["operation_count=2", "dispatched_note_count=1"])
+        self.assertEqual(make_adapter.call_args.kwargs["binary"], "custom-cli")
+        self.assertEqual([payload_of(c)["action"] for c in adapter.calls], ["read", "replace", "read"] * 2)
+        self.assertTrue(all(c[0] == "vault=test-vault" for c in adapter.calls))
+        self.assertEqual((self.root / path).read_bytes(), b"# T\n\n$2\\times7$ and $a\\neq b$\n")
+
+    def test_cli_halt_reports_all_dispatched_notes_even_if_stderr_fails(self):
+        class BrokenStderr:
+            def write(self, message):
+                raise failure
+
+        for failure in (None, BrokenPipeError(), RuntimeError("logging shim")):
+            with self.subTest(failure=failure):
+                first = self.write_note("First.md")
+                second = self.write_note("Second.md")
+                third = self.write_note("Third.md")
+                adapter = FakeObsidianApp(
+                    self.root, sabotage=lambda path, updated: "" if path == second else updated
+                )
+                stderr = BrokenStderr() if failure else io.StringIO()
+                with (
+                    patch.object(remediate_notes, "ObsidianAdapter", return_value=adapter),
+                    contextlib.redirect_stderr(stderr),
+                    contextlib.redirect_stdout(io.StringIO()) as stdout,
+                ):
+                    code = remediate_notes.main(self.spec_args([repair(first), repair(second), repair(third)]))
+                self.assertEqual(code, 1)
+                lines = (stdout if failure else stderr).getvalue().splitlines()
+                self.assertIn("more than the matched string", lines[0])
+                self.assertEqual(lines[1:], [
+                    f"dispatched_note={first}", f"dispatched_note={second}", "dispatched_note_count=2",
+                ])
+                self.assertEqual(adapter.written, [first, second])
+                self.assertEqual((self.root / third).read_bytes(), CORRUPTED_NOTE.encode())
+
     def test_execute_refuses_edit_without_approval(self):
         note_path = self.write_note("Unapproved.md")
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture([edit_operation(note_path, approved=False)])
+        repairs = [repair(note_path, approved=False)]
 
         with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault")
+            execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertIn("approval", str(raised.exception))
         self.assertEqual(adapter.calls, [])
@@ -180,37 +303,22 @@ class ExecutePathTest(unittest.TestCase):
             "# Ratio\n\nThe product is $2\times7$.\n",
         )
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture([edit_operation(note_path, expected_occurrences=2)])
+        repairs = [repair(note_path, expected_occurrences=2)]
 
         with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault")
+            execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertIn("occurrence", str(raised.exception))
         self.assertIn(note_path, str(raised.exception))
         self.assertEqual(adapter.written, [])
         self.assertIn(b"\times", (self.root / note_path).read_bytes())
 
-    def test_execute_refuses_non_edit_operation_even_when_approved(self):
-        note_path = self.write_note("Doomed.md")
-        adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [{"operation": "delete", "note_path": note_path, "approved": True}],
-            mode="split-multi-note",
-        )
-
-        with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault")
-
-        self.assertIn("delete", str(raised.exception))
-        self.assertEqual(adapter.calls, [])
-        self.assertTrue((self.root / note_path).is_file())
-
     def test_execute_applies_approved_edit_and_changes_only_the_match(self):
         note_path = self.write_note("Repairable.md")
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture([edit_operation(note_path)])
+        repairs = [repair(note_path)]
 
-        written = execute_plan(plan, adapter, vault="test-vault")
+        written = execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertEqual(written, [note_path])
         self.assertEqual((self.root / note_path).read_bytes(), CLEAN_NOTE.encode("utf-8"))
@@ -220,16 +328,14 @@ class ExecutePathTest(unittest.TestCase):
         second = self.write_note("Second.md")
         third = self.write_note("Third.md")
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [
-                edit_operation(first),
-                edit_operation(second, approved=False),
-                edit_operation(third),
-            ]
-        )
+        repairs = [
+            repair(first),
+            repair(second, approved=False),
+            repair(third),
+        ]
 
         with self.assertRaises(RemediationError):
-            execute_plan(plan, adapter, vault="test-vault")
+            execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertEqual(adapter.calls, [])
         for note_path in (first, second, third):
@@ -238,9 +344,9 @@ class ExecutePathTest(unittest.TestCase):
     def test_replacement_backslash_reaches_disk_as_a_backslash(self):
         note_path = self.write_note("Backslash.md")
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture([edit_operation(note_path)])
+        repairs = [repair(note_path)]
 
-        execute_plan(plan, adapter, vault="test-vault")
+        execute_repairs(repairs, adapter, vault="test-vault")
 
         on_disk = (self.root / note_path).read_bytes()
         self.assertIn(b"\\times", on_disk)
@@ -262,13 +368,11 @@ class ExecutePathTest(unittest.TestCase):
             return CORRUPTED_NOTE if path == second else updated
 
         adapter = FakeObsidianApp(self.root, sabotage=sabotage)
-        plan = execute_plan_fixture(
-            [edit_operation(first), edit_operation(second), edit_operation(third)]
-        )
+        repairs = [repair(first), repair(second), repair(third)]
         written: list[str] = []
 
         with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault", on_written=written.append)
+            execute_repairs(repairs, adapter, vault="test-vault", on_written=written.append)
 
         self.assertIn(second, str(raised.exception))
         self.assertEqual(written, [first, second])
@@ -278,16 +382,16 @@ class ExecutePathTest(unittest.TestCase):
     def test_replacement_equal_to_the_find_string_is_refused_before_any_write(self):
         """The likeliest authoring slip: `"\\times"` in JSON is a tab, not a command.
 
-        A plan that forgets to double the backslash asks for a substitution
+        A spec that forgets to double the backslash asks for a substitution
         that cannot change anything, and the note would be certified repaired
         while still corrupt.
         """
         note_path = self.write_note("NoOp.md")
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture([edit_operation(note_path, replace="\times")])
+        repairs = [repair(note_path, replace="\times")]
 
         with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault")
+            execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertIn("replacement", str(raised.exception))
         self.assertEqual(adapter.calls, [])
@@ -296,10 +400,10 @@ class ExecutePathTest(unittest.TestCase):
     def test_replacement_containing_the_find_string_is_refused_before_any_write(self):
         note_path = self.write_note("Reintroduces.md")
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture([edit_operation(note_path, replace="x\times")])
+        repairs = [repair(note_path, replace="x\times")]
 
         with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault")
+            execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertIn("replacement", str(raised.exception))
         self.assertEqual(adapter.calls, [])
@@ -325,10 +429,10 @@ class ExecutePathTest(unittest.TestCase):
             with self.subTest(case=label):
                 note_path = self.write_note(f"Carrier-{label}.md")
                 adapter = FakeObsidianApp(self.root)
-                plan = execute_plan_fixture([edit_operation(note_path, replace=replace)])
+                repairs = [repair(note_path, replace=replace)]
 
                 with self.assertRaises(RemediationError) as raised:
-                    execute_plan(plan, adapter, vault="test-vault")
+                    execute_repairs(repairs, adapter, vault="test-vault")
 
                 self.assertIn(codepoint, str(raised.exception))
                 self.assertEqual(adapter.calls, [])
@@ -353,12 +457,10 @@ class ExecutePathTest(unittest.TestCase):
             with self.subTest(case=label):
                 note_path = self.write_note(f"Invisible-{label}.md")
                 adapter = FakeObsidianApp(self.root)
-                plan = execute_plan_fixture(
-                    [edit_operation(note_path, replace=f"\\times{character}")]
-                )
+                repairs = [repair(note_path, replace=f"\\times{character}")]
 
                 with self.assertRaises(RemediationError) as raised:
-                    execute_plan(plan, adapter, vault="test-vault")
+                    execute_repairs(repairs, adapter, vault="test-vault")
 
                 self.assertIn("U+", str(raised.exception))
                 self.assertEqual(adapter.calls, [])
@@ -393,12 +495,10 @@ class ExecutePathTest(unittest.TestCase):
             with self.subTest(case=label):
                 note_path = self.write_note(f"Masking-{label}.md")
                 adapter = FakeObsidianApp(self.root)
-                plan = execute_plan_fixture(
-                    [edit_operation(note_path, find=find, replace=replace, expected_occurrences=1)]
-                )
+                repairs = [repair(note_path, find=find, replace=replace, expected_occurrences=1)]
 
                 with self.assertRaises(RemediationError) as raised:
-                    execute_plan(plan, adapter, vault="test-vault")
+                    execute_repairs(repairs, adapter, vault="test-vault")
 
                 self.assertIn("decay restored", str(raised.exception))
                 self.assertEqual(adapter.calls, [])
@@ -414,12 +514,10 @@ class ExecutePathTest(unittest.TestCase):
         note = "# T\n\n$2\times7$ A \theta B `code` C \theta D\n"
         note_path = self.write_note("Flip.md", note)
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [edit_operation(note_path, replace="\\times`", expected_occurrences=1)]
-        )
+        repairs = [repair(note_path, replace="\\times`", expected_occurrences=1)]
 
         with self.assertRaises(RemediationError):
-            execute_plan(plan, adapter, vault="test-vault")
+            execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertEqual(adapter.calls, [])
         self.assertEqual((self.root / note_path).read_bytes(), note.encode("utf-8"))
@@ -459,11 +557,9 @@ class ExecutePathTest(unittest.TestCase):
             with self.subTest(case=label):
                 note_path = self.write_note(f"Legit-{label}.md", note)
                 adapter = FakeObsidianApp(self.root)
-                plan = execute_plan_fixture(
-                    [edit_operation(note_path, find=find, replace=replace, expected_occurrences=1)]
-                )
+                repairs = [repair(note_path, find=find, replace=replace, expected_occurrences=1)]
 
-                self.assertEqual(execute_plan(plan, adapter, vault="test-vault"), [note_path])
+                self.assertEqual(execute_repairs(repairs, adapter, vault="test-vault"), [note_path])
                 self.assertEqual((self.root / note_path).read_bytes(), expected.encode("utf-8"))
 
     def test_line_merging_repair_that_masks_a_survivor_is_refused(self):
@@ -488,12 +584,10 @@ class ExecutePathTest(unittest.TestCase):
             with self.subTest(case=label):
                 note_path = self.write_note(f"Merge-{label}.md", note)
                 adapter = FakeObsidianApp(self.root)
-                plan = execute_plan_fixture(
-                    [edit_operation(note_path, find=find, replace=replace, expected_occurrences=1)]
-                )
+                repairs = [repair(note_path, find=find, replace=replace, expected_occurrences=1)]
 
                 with self.assertRaises(RemediationError) as raised:
-                    execute_plan(plan, adapter, vault="test-vault")
+                    execute_repairs(repairs, adapter, vault="test-vault")
 
                 self.assertIn("\\times", str(raised.exception))
                 # The survivor is still decayed on disk, which is the point.
@@ -513,11 +607,9 @@ class ExecutePathTest(unittest.TestCase):
         adapter = FakeObsidianApp(self.root)
         find = "\neq b$ and $2\times3$"
         replace = "\\neq b$ and $2\\times3$"
-        plan = execute_plan_fixture(
-            [edit_operation(note_path, find=find, replace=replace, expected_occurrences=1)]
-        )
+        repairs = [repair(note_path, find=find, replace=replace, expected_occurrences=1)]
 
-        self.assertEqual(execute_plan(plan, adapter, vault="test-vault"), [note_path])
+        self.assertEqual(execute_repairs(repairs, adapter, vault="test-vault"), [note_path])
 
         landed = (self.root / note_path).read_bytes()
         # The repair landed and the survivor is still on disk, still decayed.
@@ -540,11 +632,9 @@ class ExecutePathTest(unittest.TestCase):
         note = "# T\n\n`code\neq b$` $2\times f$ `tail`\n"
         note_path = self.write_note("Reveal.md", note)
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [edit_operation(note_path, find="\neq b$", replace="\\neq b$", expected_occurrences=1)]
-        )
+        repairs = [repair(note_path, find="\neq b$", replace="\\neq b$", expected_occurrences=1)]
 
-        self.assertEqual(execute_plan(plan, adapter, vault="test-vault"), [note_path])
+        self.assertEqual(execute_repairs(repairs, adapter, vault="test-vault"), [note_path])
         self.assertEqual(
             (self.root / note_path).read_bytes(),
             b"# T\n\n`code\\neq b$` $2\times f$ `tail`\n",
@@ -563,6 +653,24 @@ class ExecutePathTest(unittest.TestCase):
         self.assertEqual(_commands_repaired_by(note, "$a\to"), {})
         self.assertEqual(_commands_repaired_by("# T\n\nthe $a\to b$\n", "$a\to"), {"\\to": 1})
 
+    def test_command_boundary_is_checked_in_the_note_before_dispatch(self):
+        for note, find, replace, count in (
+            ("# T\n\nequation three is tight.\n", "\neq", "\\neq", 1),
+            ("# T\n\n$a\neq b$\nequation three is tight.\n", "\neq", "\\neq", 2),
+            ("# T\n\n$a\toβ$\n", "$a\to", "$a\\to", 1),
+        ):
+            with self.subTest(note=note):
+                path = self.write_note("Boundary.md", note)
+                adapter = FakeObsidianApp(self.root)
+                repairs = [repair(path, find=find, replace=replace, expected_occurrences=count)]
+                dispatched = []
+                with self.assertRaises(RemediationError) as raised:
+                    execute_repairs(repairs, adapter, vault="test-vault", on_written=dispatched.append)
+                self.assertIn(path, str(raised.exception))
+                self.assertEqual(dispatched, [])
+                self.assertEqual([payload_of(call)["action"] for call in adapter.calls], ["read"])
+                self.assertEqual((self.root / path).read_bytes(), note.encode())
+
     def test_transport_failure_is_reported_as_a_refusal_not_a_crash(self):
         """A real transport fault, rather than an application-level rejection."""
         note_path = self.write_note("Timeout.md")
@@ -579,15 +687,39 @@ class ExecutePathTest(unittest.TestCase):
                 return super().run(args)
 
         adapter = TimingOutApp(self.root)
-        plan = execute_plan_fixture([edit_operation(note_path)])
+        repairs = [repair(note_path)]
         dispatched: list[str] = []
 
         with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault", on_written=dispatched.append)
+            execute_repairs(repairs, adapter, vault="test-vault", on_written=dispatched.append)
 
         self.assertIn("timed out", str(raised.exception))
         self.assertIn("inspect", str(raised.exception))
         self.assertEqual(dispatched, [note_path])
+
+    def test_failed_reads_report_only_dispatched_notes(self):
+        for after_write in (False, True):
+            with self.subTest(after_write=after_write):
+                path = self.write_note("Read.md")
+
+                class FailingReadApp(FakeObsidianApp):
+                    def run(self, args):
+                        if payload_of(args)["action"] == "read" and bool(self.written) == after_write:
+                            return CommandResult(ok=False, stdout="", stderr="read failed", returncode=1)
+                        return super().run(args)
+
+                adapter = FailingReadApp(self.root)
+                with patch.object(remediate_notes, "ObsidianAdapter", return_value=adapter):
+                    with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                        code = remediate_notes.main(self.spec_args([repair(path)]))
+                self.assertEqual(code, 1)
+                lines = stderr.getvalue().splitlines()
+                self.assertIn("read failed", lines[0])
+                if after_write:
+                    self.assertEqual(lines[1:], [f"dispatched_note={path}", "dispatched_note_count=1"])
+                else:
+                    self.assertEqual(lines[1:], ["dispatched_note_count=0"])
+                self.assertEqual(adapter.written, [path] if after_write else [])
 
     def test_cli_reports_written_notes_when_terminated_by_a_signal(self):
         """SIGTERM must reach the same account Ctrl-C already does.
@@ -597,9 +729,6 @@ class ExecutePathTest(unittest.TestCase):
         stopping a long batch would otherwise lose the whole account.
         """
         note_path = self.write_note("Signalled.md")
-        plan_path = self.root / "plan.json"
-        manifest_path = self.root / "manifest.json"
-        plan_path.write_text(json.dumps(execute_plan_fixture([edit_operation(note_path)])), encoding="utf-8")
 
         class SignallingApp(FakeObsidianApp):
             def run(self, args: list[str]) -> CommandResult:
@@ -609,50 +738,49 @@ class ExecutePathTest(unittest.TestCase):
                 return result
 
         adapter = SignallingApp(self.root)
-        previous = signal.getsignal(signal.SIGTERM)
-        self.addCleanup(signal.signal, signal.SIGTERM, previous)
 
-        with patch("shared.scripts.remediate_notes.ObsidianAdapter", lambda **kwargs: adapter):
+        with patch.object(remediate_notes, "ObsidianAdapter", return_value=adapter):
             with contextlib.redirect_stderr(io.StringIO()) as stderr:
                 with self.assertRaises(KeyboardInterrupt):
-                    remediate_notes.main(
-                        [
-                            "--plan", str(plan_path),
-                            "--manifest", str(manifest_path),
-                            "--execute",
-                            "--vault", "test-vault",
-                        ]
-                    )
+                    remediate_notes.main(self.spec_args([repair(note_path)]))
 
-        self.assertIn(f"dispatched_note={note_path}", stderr.getvalue())
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(manifest["dispatched_note_paths"], [note_path])
+        self.assertEqual(stderr.getvalue().splitlines(), [f"dispatched_note={note_path}", "dispatched_note_count=1"])
+        self.assertEqual(adapter.written, [note_path])
 
     def test_cli_success_survives_a_closed_stdout(self):
         """The work is already persisted; a broken pipe must not report failure."""
         note_path = self.write_note("Piped.md")
-        plan_path = self.root / "plan.json"
-        manifest_path = self.root / "manifest.json"
-        plan_path.write_text(json.dumps(execute_plan_fixture([edit_operation(note_path)])), encoding="utf-8")
         adapter = FakeObsidianApp(self.root)
 
         class BrokenStdout(io.StringIO):
             def write(self, *args, **kwargs):
                 raise BrokenPipeError(32, "Broken pipe")
 
-        with patch("shared.scripts.remediate_notes.ObsidianAdapter", lambda **kwargs: adapter):
-            with contextlib.redirect_stdout(BrokenStdout()):
-                return_code = remediate_notes.main(
-                    [
-                        "--plan", str(plan_path),
-                        "--manifest", str(manifest_path),
-                        "--execute",
-                        "--vault", "test-vault",
-                    ]
-                )
+        with patch.object(remediate_notes, "ObsidianAdapter", return_value=adapter):
+            with contextlib.redirect_stdout(BrokenStdout()), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                return_code = remediate_notes.main(self.spec_args([repair(note_path)]))
 
+        self.assertEqual(stderr.getvalue().splitlines(), ["operation_count=1", "dispatched_note_count=1"])
         self.assertEqual(return_code, 0)
         self.assertEqual((self.root / note_path).read_bytes(), CLEAN_NOTE.encode("utf-8"))
+
+    def test_cli_success_survives_a_buffered_pipe_with_no_reader(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as broken_stdout:
+            result = subprocess.run(
+                [
+                    sys.executable, "-m", "shared.scripts.remediate_notes",
+                    *self.spec_args([]), "--obsidian-binary", "unused",
+                ],
+                cwd=REPO_ROOT,
+                env=dict(os.environ, PYTHONUNBUFFERED=""),
+                stdout=broken_stdout,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr.splitlines(), ["operation_count=0", "dispatched_note_count=0"])
 
     def test_newline_borne_repair_runs_through_the_real_transport(self):
         """The form whose restoration changes line structure, end to end.
@@ -663,11 +791,9 @@ class ExecutePathTest(unittest.TestCase):
         note = "# B\n\nThe value is $a\neq b$ here.\n\nA later $2\times7$ stays.\n"
         note_path = self.write_note("Newline.md", note)
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [edit_operation(note_path, find="\neq b$", replace="\\neq b$", expected_occurrences=1)]
-        )
+        repairs = [repair(note_path, find="\neq b$", replace="\\neq b$", expected_occurrences=1)]
 
-        self.assertEqual(execute_plan(plan, adapter, vault="test-vault"), [note_path])
+        self.assertEqual(execute_repairs(repairs, adapter, vault="test-vault"), [note_path])
         self.assertEqual(
             (self.root / note_path).read_bytes(),
             b"# B\n\nThe value is $a\\neq b$ here.\n\nA later $2\times7$ stays.\n",
@@ -683,18 +809,16 @@ class ExecutePathTest(unittest.TestCase):
         note = "# T\n\nboth $2\times3$ and $2\\times4$ here\n"
         note_path = self.write_note("Intact.md", note)
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [
-                edit_operation(
-                    note_path,
-                    find="$2\times3$ and $2\\times4$",
-                    replace="$2\\times3$ and $2\\times4$",
-                    expected_occurrences=1,
-                )
-            ]
-        )
+        repairs = [
+            repair(
+                note_path,
+                find="$2\times3$ and $2\\times4$",
+                replace="$2\\times3$ and $2\\times4$",
+                expected_occurrences=1,
+            )
+        ]
 
-        self.assertEqual(execute_plan(plan, adapter, vault="test-vault"), [note_path])
+        self.assertEqual(execute_repairs(repairs, adapter, vault="test-vault"), [note_path])
         self.assertEqual(
             (self.root / note_path).read_bytes(),
             b"# T\n\nboth $2\\times3$ and $2\\times4$ here\n",
@@ -704,7 +828,7 @@ class ExecutePathTest(unittest.TestCase):
         """The mirror of the `introduced` check, and the one it cannot see.
 
         A set difference only catches commands added. These replacements
-        contain no control character and change exactly the bytes the plan
+        contain no control character and change exactly the bytes the spec
         asked for, yet each one hides a second decayed command from the audit
         by closing an inline-code span or starting a table row. Corruption the
         detector can no longer see is worse than corruption it reports.
@@ -731,14 +855,12 @@ class ExecutePathTest(unittest.TestCase):
             with self.subTest(case=label):
                 note_path = self.write_note(f"Conceal-{label}.md", note)
                 adapter = FakeObsidianApp(self.root)
-                plan = execute_plan_fixture(
-                    [edit_operation(note_path, find=find, replace=replace, expected_occurrences=1)]
-                )
+                repairs = [repair(note_path, find=find, replace=replace, expected_occurrences=1)]
 
                 # The reconstruction rule stops both of these in pre-flight,
                 # so no write is attempted at all.
                 with self.assertRaises(RemediationError) as raised:
-                    execute_plan(plan, adapter, vault="test-vault")
+                    execute_repairs(repairs, adapter, vault="test-vault")
                 self.assertIn("decay restored", str(raised.exception))
                 self.assertEqual(adapter.calls, [])
 
@@ -753,63 +875,6 @@ class ExecutePathTest(unittest.TestCase):
                 else:
                     assert_repair_landed(operation, note, note.replace(find, replace))
 
-    def test_warn_delivers_the_account_when_stderr_raises_a_non_os_error(self):
-        note_path = self.write_note("Shim.md")
-        plan_path = self.root / "plan.json"
-        blocked_manifest = self.root / "blocked"
-        blocked_manifest.mkdir()
-        plan_path.write_text(json.dumps(execute_plan_fixture([edit_operation(note_path)])), encoding="utf-8")
-        adapter = FakeObsidianApp(self.root)
-
-        class ShimStream(io.StringIO):
-            def write(self, *args, **kwargs):
-                raise RuntimeError("logging shim")
-
-        with patch("shared.scripts.remediate_notes.ObsidianAdapter", lambda **kwargs: adapter):
-            with contextlib.redirect_stderr(ShimStream()):
-                with contextlib.redirect_stdout(io.StringIO()) as stdout:
-                    return_code = remediate_notes.main(
-                        [
-                            "--plan", str(plan_path),
-                            "--manifest", str(blocked_manifest),
-                            "--execute",
-                            "--vault", "test-vault",
-                        ]
-                    )
-
-        self.assertEqual(return_code, 1)
-        self.assertIn(note_path, stdout.getvalue())
-
-    def test_cli_names_the_real_reason_an_operation_cannot_execute(self):
-        """An operator must not be told to authorise an unexecutable operation."""
-        plan_path = self.root / "plan.json"
-        manifest_path = self.root / "manifest.json"
-        plan_path.write_text(
-            json.dumps(
-                execute_plan_fixture(
-                    [{"operation": "delete", "note_path": "Atomic Notes/Gone.md"}],
-                    mode="split-multi-note",
-                )
-            ),
-            encoding="utf-8",
-        )
-        adapter = FakeObsidianApp(self.root)
-
-        with patch("shared.scripts.remediate_notes.ObsidianAdapter", lambda **kwargs: adapter):
-            with contextlib.redirect_stderr(io.StringIO()) as stderr:
-                return_code = remediate_notes.main(
-                    [
-                        "--plan", str(plan_path),
-                        "--manifest", str(manifest_path),
-                        "--execute",
-                        "--vault", "test-vault",
-                    ]
-                )
-
-        self.assertEqual(return_code, 1)
-        self.assertIn("not an executable operation", stderr.getvalue())
-        self.assertEqual(adapter.calls, [])
-
     def test_find_without_a_control_character_is_refused_before_any_write(self):
         """This execute path is for control-character repairs only, by design.
 
@@ -820,12 +885,10 @@ class ExecutePathTest(unittest.TestCase):
         """
         note_path = self.write_note("PlainEdit.md", "# T\n\nPOTATO here\n")
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [edit_operation(note_path, find="POTATO", replace="CARROT", expected_occurrences=1)]
-        )
+        repairs = [repair(note_path, find="POTATO", replace="CARROT", expected_occurrences=1)]
 
         with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault")
+            execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertIn("control character", str(raised.exception))
         self.assertEqual(adapter.calls, [])
@@ -839,45 +902,20 @@ class ExecutePathTest(unittest.TestCase):
             with self.subTest(case=label):
                 note_path = self.write_note(f"Contract-{label}.md", f"# T\n\n$a{find}$\n")
                 adapter = FakeObsidianApp(self.root)
-                plan = execute_plan_fixture(
-                    [edit_operation(note_path, find=find, replace=replace, expected_occurrences=1)]
-                )
+                repairs = [repair(note_path, find=find, replace=replace, expected_occurrences=1)]
 
-                self.assertEqual(execute_plan(plan, adapter, vault="test-vault"), [note_path])
+                self.assertEqual(execute_repairs(repairs, adapter, vault="test-vault"), [note_path])
                 self.assertEqual(
                     (self.root / note_path).read_bytes(),
                     f"# T\n\n$a{replace}$\n".encode("utf-8"),
                 )
 
-    def test_manifest_documents_the_same_operations_that_were_executed(self):
-        """A plan may not hand the gates one list and the manifest another."""
-
-        class SplitBrain(dict):
-            def __getitem__(self, key):
-                if key == "operations":
-                    return [edit_operation("Atomic Notes/Decoy.md", find="ZZZZ")]
-                return super().__getitem__(key)
-
-        note_path = self.write_note("Real.md")
-        plan = SplitBrain(execute_plan_fixture([edit_operation(note_path)]))
-        adapter = FakeObsidianApp(self.root)
-
-        operations = validate_executable_plan(plan)
-        execute_plan(plan, adapter, vault="test-vault")
-        manifest = remediate_notes._manifest(
-            plan, executed=True, dispatched=[note_path], operations=operations
-        )
-
-        self.assertEqual(manifest["operations"][0]["note_path"], note_path)
-        self.assertEqual(manifest["operation_count"], 1)
-        self.assertEqual((self.root / note_path).read_bytes(), CLEAN_NOTE.encode("utf-8"))
-
-    def test_read_back_hazards_are_checked_even_when_the_transport_obeyed_the_plan(self):
+    def test_read_back_hazards_are_checked_even_when_the_transport_obeyed_the_spec(self):
         """The backstop behind the pre-flight refusals above.
 
         Equality with `before.replace(find, replace)` only proves the transport
-        did what the plan said, so it cannot be the first question asked. These
-        operations never reach a write in practice; the check stands for plan
+        did what the spec said, so it cannot be the first question asked. These
+        operations never reach a write in practice; the check stands for spec
         bugs not yet imagined.
         """
         note = "# T\n\nvalue $2\times7$\n"
@@ -886,7 +924,7 @@ class ExecutePathTest(unittest.TestCase):
             ("\\times \theta", "introduced decayed command"),
         ):
             with self.subTest(replace=replace):
-                operation = edit_operation("Atomic Notes/T.md", replace=replace, expected_occurrences=1)
+                operation = repair("Atomic Notes/T.md", replace=replace, expected_occurrences=1)
                 after = note.replace(operation["find"], operation["replace"])
 
                 with self.assertRaises(RemediationError) as raised:
@@ -897,19 +935,17 @@ class ExecutePathTest(unittest.TestCase):
     def test_two_commands_in_one_note_take_one_operation_each(self):
         note_path = self.write_note("Both.md", "# T\n\n$2\times7$ and $a\neq b$\n")
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [
-                edit_operation(note_path, expected_occurrences=1),
-                edit_operation(
-                    note_path,
-                    find="\neq b",
-                    replace="\\neq b",
-                    expected_occurrences=1,
-                ),
-            ]
-        )
+        repairs = [
+            repair(note_path, expected_occurrences=1),
+            repair(
+                note_path,
+                find="\neq b",
+                replace="\\neq b",
+                expected_occurrences=1,
+            ),
+        ]
 
-        written = execute_plan(plan, adapter, vault="test-vault")
+        written = execute_repairs(repairs, adapter, vault="test-vault")
 
         # The first repair leaves the second command still decayed, which must
         # not read as a failed write, and the note is named once.
@@ -940,8 +976,8 @@ class ExecutePathTest(unittest.TestCase):
         adapter = WrappingApp(self.root)
         self.assertEqual(adapter.read_note(note_path, vault="test-vault"), long_note)
 
-        plan = execute_plan_fixture([edit_operation(note_path, expected_occurrences=1)])
-        execute_plan(plan, adapter, vault="test-vault")
+        repairs = [repair(note_path, expected_occurrences=1)]
+        execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertEqual(
             (self.root / note_path).read_bytes(),
@@ -960,11 +996,11 @@ class ExecutePathTest(unittest.TestCase):
                 return result
 
         adapter = CrashAfterWriting(self.root)
-        plan = execute_plan_fixture([edit_operation(first), edit_operation(second)])
+        repairs = [repair(first), repair(second)]
         written: list[str] = []
 
         with self.assertRaises(KeyboardInterrupt):
-            execute_plan(plan, adapter, vault="test-vault", on_written=written.append)
+            execute_repairs(repairs, adapter, vault="test-vault", on_written=written.append)
 
         # The note was mutated, so the rollback account must name it.
         self.assertEqual(adapter.written, [first])
@@ -973,10 +1009,10 @@ class ExecutePathTest(unittest.TestCase):
     def test_write_that_rewrites_the_whole_note_is_refused(self):
         note_path = self.write_note("Truncated.md")
         adapter = FakeObsidianApp(self.root, sabotage=lambda path, updated: "")
-        plan = execute_plan_fixture([edit_operation(note_path)])
+        repairs = [repair(note_path)]
 
         with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault")
+            execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertIn(note_path, str(raised.exception))
         self.assertIn("more than the matched string", str(raised.exception))
@@ -987,47 +1023,29 @@ class ExecutePathTest(unittest.TestCase):
             self.root,
             sabotage=lambda path, updated: updated.replace("\\times", ""),
         )
-        plan = execute_plan_fixture([edit_operation(note_path)])
+        repairs = [repair(note_path)]
 
         with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault")
+            execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertIn(note_path, str(raised.exception))
 
     def test_a_landed_write_is_reported_even_when_its_verification_fails(self):
         note_path = self.write_note("Unverified.md")
         adapter = FakeObsidianApp(self.root, sabotage=lambda path, updated: "")
-        plan = execute_plan_fixture([edit_operation(note_path)])
+        repairs = [repair(note_path)]
         written: list[str] = []
 
         with self.assertRaises(RemediationError):
-            execute_plan(plan, adapter, vault="test-vault", on_written=written.append)
+            execute_repairs(repairs, adapter, vault="test-vault", on_written=written.append)
 
         # The vault changed, so the account of what changed must say so.
         self.assertEqual(written, [note_path])
         self.assertEqual(adapter.written, written)
 
-    def test_split_under_execute_is_refused_as_unexecutable_not_as_bad_authoring(self):
-        adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [{"operation": "split", "note_path": "Atomic Notes/Bundle.md", "approved": True}],
-            mode="split-multi-note",
-        )
-
-        with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault")
-
-        self.assertIn("not an executable operation", str(raised.exception))
-
     def test_cli_reports_written_notes_when_the_batch_is_interrupted(self):
         first = self.write_note("Before.md")
         second = self.write_note("After.md")
-        plan_path = self.root / "plan.json"
-        manifest_path = self.root / "manifest.json"
-        plan_path.write_text(
-            json.dumps(execute_plan_fixture([edit_operation(first), edit_operation(second)])),
-            encoding="utf-8",
-        )
 
         class InterruptingApp(FakeObsidianApp):
             def run(self, args: list[str]) -> CommandResult:
@@ -1037,95 +1055,13 @@ class ExecutePathTest(unittest.TestCase):
 
         adapter = InterruptingApp(self.root)
 
-        with patch("shared.scripts.remediate_notes.ObsidianAdapter", lambda **kwargs: adapter):
+        with patch.object(remediate_notes, "ObsidianAdapter", return_value=adapter):
             with contextlib.redirect_stderr(io.StringIO()) as stderr:
                 with self.assertRaises(KeyboardInterrupt):
-                    remediate_notes.main(
-                        [
-                            "--plan", str(plan_path),
-                            "--manifest", str(manifest_path),
-                            "--execute",
-                            "--vault", "test-vault",
-                        ]
-                    )
+                    remediate_notes.main(self.spec_args([repair(first), repair(second)]))
 
-        self.assertIn(f"dispatched_note={first}", stderr.getvalue())
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(manifest["dispatched_note_paths"], [first])
-
-    def test_cli_falls_back_to_stdout_when_stderr_itself_fails(self):
-        note_path = self.write_note("Pipe.md")
-        plan_path = self.root / "plan.json"
-        blocked_manifest = self.root / "blocked"
-        blocked_manifest.mkdir()
-        plan_path.write_text(json.dumps(execute_plan_fixture([edit_operation(note_path)])), encoding="utf-8")
-        adapter = FakeObsidianApp(self.root)
-
-        class BrokenStream(io.StringIO):
-            def write(self, *args, **kwargs):
-                raise BrokenPipeError(32, "Broken pipe")
-
-        with patch("shared.scripts.remediate_notes.ObsidianAdapter", lambda **kwargs: adapter):
-            with contextlib.redirect_stderr(BrokenStream()):
-                with contextlib.redirect_stdout(io.StringIO()) as stdout:
-                    return_code = remediate_notes.main(
-                        [
-                            "--plan", str(plan_path),
-                            "--manifest", str(blocked_manifest),
-                            "--execute",
-                            "--vault", "test-vault",
-                        ]
-                    )
-
-        # Neither the refusal nor the account may be lost to a broken stderr.
-        self.assertEqual(return_code, 1)
-        self.assertIn(note_path, stdout.getvalue())
-
-    def test_cli_manifest_documents_the_operations_that_were_executed(self):
-        note_path = self.write_note("Documented.md")
-        plan_path = self.root / "plan.json"
-        manifest_path = self.root / "manifest.json"
-        plan_path.write_text(json.dumps(execute_plan_fixture([edit_operation(note_path)])), encoding="utf-8")
-        adapter = FakeObsidianApp(self.root)
-
-        with patch("shared.scripts.remediate_notes.ObsidianAdapter", lambda **kwargs: adapter):
-            with contextlib.redirect_stdout(io.StringIO()):
-                remediate_notes.main(
-                    [
-                        "--plan", str(plan_path),
-                        "--manifest", str(manifest_path),
-                        "--execute",
-                        "--vault", "test-vault",
-                    ]
-                )
-
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        # Built from the list the gates validated, not re-read from the plan.
-        self.assertEqual(manifest["operations"][0]["find"], "\times")
-        self.assertEqual(manifest["dispatched_note_paths"], [note_path])
-
-    def test_cli_reports_written_notes_when_the_manifest_cannot_be_saved(self):
-        note_path = self.write_note("Stranded.md")
-        plan_path = self.root / "plan.json"
-        blocked_manifest = self.root / "blocked"
-        blocked_manifest.mkdir()
-        plan_path.write_text(json.dumps(execute_plan_fixture([edit_operation(note_path)])), encoding="utf-8")
-        adapter = FakeObsidianApp(self.root)
-
-        with patch("shared.scripts.remediate_notes.ObsidianAdapter", lambda **kwargs: adapter):
-            with contextlib.redirect_stderr(io.StringIO()) as stderr:
-                return_code = remediate_notes.main(
-                    [
-                        "--plan", str(plan_path),
-                        "--manifest", str(blocked_manifest),
-                        "--execute",
-                        "--vault", "test-vault",
-                    ]
-                )
-
-        self.assertEqual(return_code, 1)
-        self.assertIn(note_path, stderr.getvalue())
-        self.assertNotIn("Traceback", stderr.getvalue())
+        self.assertEqual(stderr.getvalue().splitlines(), [f"dispatched_note={first}", "dispatched_note_count=1"])
+        self.assertEqual(adapter.written, [first])
 
     def test_write_that_corrupts_another_command_halts_the_batch(self):
         first = self.write_note("Collateral.md", "# Ratio\n\n$2\times7$ and $\\text{x}$.\n")
@@ -1137,13 +1073,11 @@ class ExecutePathTest(unittest.TestCase):
             return updated.replace("\\text", "\text")
 
         adapter = FakeObsidianApp(self.root, sabotage=sabotage)
-        plan = execute_plan_fixture(
-            [edit_operation(first, expected_occurrences=1), edit_operation(second)]
-        )
+        repairs = [repair(first, expected_occurrences=1), repair(second)]
         written: list[str] = []
 
         with self.assertRaises(RemediationError) as raised:
-            execute_plan(plan, adapter, vault="test-vault", on_written=written.append)
+            execute_repairs(repairs, adapter, vault="test-vault", on_written=written.append)
 
         self.assertIn(first, str(raised.exception))
         self.assertIn("\\text", str(raised.exception))
@@ -1186,18 +1120,16 @@ class ExecutePathTest(unittest.TestCase):
     def test_newline_borne_repair_rejoins_the_split_math(self):
         note_path = self.write_note("Bound.md", "# Bound\n\nThe value is $a\neq b$.\n")
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [
-                edit_operation(
-                    note_path,
-                    find="\neq b$",
-                    replace="\\neq b$",
-                    expected_occurrences=1,
-                )
-            ]
-        )
+        repairs = [
+            repair(
+                note_path,
+                find="\neq b$",
+                replace="\\neq b$",
+                expected_occurrences=1,
+            )
+        ]
 
-        execute_plan(plan, adapter, vault="test-vault")
+        execute_repairs(repairs, adapter, vault="test-vault")
 
         self.assertEqual(
             (self.root / note_path).read_bytes(),
@@ -1207,254 +1139,20 @@ class ExecutePathTest(unittest.TestCase):
         write_call = [call for call in adapter.calls if payload_of(call)["action"] == "replace"][0]
         self.assertNotIn("\n", "".join(write_call))
 
-    def test_cli_execute_requires_a_vault(self):
-        with self.assertRaises(SystemExit) as raised:
-            with contextlib.redirect_stderr(io.StringIO()) as stderr:
-                remediate_notes.main(["--plan", "p.json", "--manifest", "m.json", "--execute"])
-
-        self.assertEqual(raised.exception.code, 2)
-        self.assertIn("--vault", stderr.getvalue())
-
-    def test_cli_execute_records_written_notes_in_the_manifest(self):
-        note_path = self.write_note("Cli.md")
-        plan_path = self.root / "plan.json"
-        manifest_path = self.root / "out" / "manifest.json"
-        plan_path.write_text(json.dumps(execute_plan_fixture([edit_operation(note_path)])), encoding="utf-8")
-        adapter = FakeObsidianApp(self.root)
-
-        with patch("shared.scripts.remediate_notes.ObsidianAdapter", lambda **kwargs: adapter):
-            with contextlib.redirect_stdout(io.StringIO()) as stdout:
-                return_code = remediate_notes.main(
-                    [
-                        "--plan", str(plan_path),
-                        "--manifest", str(manifest_path),
-                        "--execute",
-                        "--vault", "test-vault",
-                    ]
-                )
-
-        self.assertEqual(return_code, 0)
-        self.assertIn("dispatched_note_count=1", stdout.getvalue())
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertTrue(manifest["executed"])
-        self.assertEqual(manifest["dispatched_note_paths"], [note_path])
-        self.assertEqual((self.root / note_path).read_bytes(), CLEAN_NOTE.encode("utf-8"))
-
-    def test_cli_execute_refuses_unapproved_plan_without_traceback(self):
-        note_path = self.write_note("CliUnapproved.md")
-        plan_path = self.root / "plan.json"
-        manifest_path = self.root / "manifest.json"
-        plan_path.write_text(
-            json.dumps(execute_plan_fixture([edit_operation(note_path, approved=False)])),
-            encoding="utf-8",
-        )
-        adapter = FakeObsidianApp(self.root)
-
-        with patch("shared.scripts.remediate_notes.ObsidianAdapter", lambda **kwargs: adapter):
-            with contextlib.redirect_stderr(io.StringIO()) as stderr:
-                return_code = remediate_notes.main(
-                    [
-                        "--plan", str(plan_path),
-                        "--manifest", str(manifest_path),
-                        "--execute",
-                        "--vault", "test-vault",
-                    ]
-                )
-
-        self.assertEqual(return_code, 1)
-        self.assertIn("requires approval", stderr.getvalue())
-        self.assertNotIn("Traceback", stderr.getvalue())
-        self.assertFalse(manifest_path.exists())
-        self.assertEqual(adapter.calls, [])
-
     def test_count_mismatch_mid_batch_keeps_completed_writes(self):
         first = self.write_note("Ahead.md")
         second = self.write_note("Stale.md", "# Ratio\n\nThe product is $2\times7$.\n")
         third = self.write_note("Behind.md")
         adapter = FakeObsidianApp(self.root)
-        plan = execute_plan_fixture(
-            [edit_operation(first), edit_operation(second), edit_operation(third)]
-        )
+        repairs = [repair(first), repair(second), repair(third)]
         written: list[str] = []
 
         with self.assertRaises(RemediationError):
-            execute_plan(plan, adapter, vault="test-vault", on_written=written.append)
+            execute_repairs(repairs, adapter, vault="test-vault", on_written=written.append)
 
         self.assertEqual(written, [first])
         self.assertEqual((self.root / first).read_bytes(), CLEAN_NOTE.encode("utf-8"))
         self.assertEqual((self.root / third).read_bytes(), CORRUPTED_NOTE.encode("utf-8"))
-
-
-class RemediationTest(unittest.TestCase):
-    def test_unapproved_destructive_plan_fails(self):
-        plan = dict(APPROVED_PLAN)
-        plan["operations"] = [dict(APPROVED_PLAN["operations"][0], approved=False)]
-
-        with self.assertRaises(RemediationError):
-            validate_plan(plan, destructive_allowed=True)
-
-    def test_destructive_plan_requires_destructive_flag(self):
-        with self.assertRaises(RemediationError):
-            validate_plan(APPROVED_PLAN, destructive_allowed=False)
-
-    def test_split_requires_delete_original_true(self):
-        plan = dict(APPROVED_PLAN)
-        plan["operations"] = [dict(APPROVED_PLAN["operations"][0], delete_original=False)]
-
-        with self.assertRaises(RemediationError):
-            validate_plan(plan, destructive_allowed=True)
-
-    def test_malformed_operations_fail_without_crashing(self):
-        plan = dict(APPROVED_PLAN, operations=["not an object"])
-
-        with self.assertRaises(RemediationError):
-            validate_plan(plan, destructive_allowed=True)
-
-    def test_legacy_operation_type_delete_fails_closed(self):
-        plan = dict(APPROVED_PLAN)
-        plan["operations"] = [{"operation_type": "delete", "note_path": "Atomic Notes/Old.md"}]
-
-        with self.assertRaises(RemediationError):
-            validate_plan(plan, destructive_allowed=False)
-
-    def test_missing_operation_fails_closed(self):
-        plan = dict(APPROVED_PLAN)
-        plan["operations"] = [{"note_path": "Atomic Notes/Missing.md"}]
-
-        with self.assertRaises(RemediationError):
-            validate_plan(plan, destructive_allowed=True)
-
-    def test_non_string_operation_fails_closed(self):
-        plan = dict(APPROVED_PLAN)
-        plan["operations"] = [{"operation": ["delete"], "note_path": "Atomic Notes/List.md"}]
-
-        with self.assertRaises(RemediationError):
-            validate_plan(plan, destructive_allowed=True)
-
-    def test_unknown_operation_fails_closed(self):
-        plan = dict(APPROVED_PLAN)
-        plan["operations"] = [{"operation": "archive", "note_path": "Atomic Notes/Unknown.md"}]
-
-        with self.assertRaises(RemediationError):
-            validate_plan(plan, destructive_allowed=True)
-
-    def test_split_requires_proposed_outputs(self):
-        for operation in (
-            dict(APPROVED_PLAN["operations"][0], proposed_outputs=[]),
-            {key: value for key, value in APPROVED_PLAN["operations"][0].items() if key != "proposed_outputs"},
-        ):
-            with self.subTest(operation=operation):
-                plan = dict(APPROVED_PLAN)
-                plan["operations"] = [operation]
-
-                with self.assertRaises(RemediationError):
-                    validate_plan(plan, destructive_allowed=True)
-
-    def test_dry_run_manifest_records_operations(self):
-        validate_plan(APPROVED_PLAN, destructive_allowed=True)
-        manifest = build_dry_run_manifest(APPROVED_PLAN)
-
-        self.assertEqual(manifest["schema_version"], "1.0.0")
-        self.assertEqual(manifest["audit_run_id"], "run-1")
-        self.assertEqual(manifest["operation_count"], 1)
-        self.assertEqual(manifest["mode"], "split-multi-note")
-        self.assertEqual(manifest["operations"], APPROVED_PLAN["operations"])
-        self.assertIsNot(manifest["operations"], APPROVED_PLAN["operations"])
-        self.assertFalse(manifest["executed"])
-
-    def test_remediate_notes_cli_writes_manifest(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            plan_path = Path(tmp) / "plan.json"
-            manifest_path = Path(tmp) / "out" / "manifest.json"
-            plan_path.write_text(json.dumps(APPROVED_PLAN), encoding="utf-8")
-
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "shared.scripts.remediate_notes",
-                    "--plan",
-                    str(plan_path),
-                    "--manifest",
-                    str(manifest_path),
-                    "--destructive-allowed",
-                ],
-                cwd=REPO_ROOT,
-                capture_output=True,
-                text=True,
-            )
-
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.strip(), "operation_count=1")
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            self.assertEqual(manifest["operation_count"], 1)
-            self.assertFalse(manifest["executed"])
-
-    def test_remediate_notes_cli_rejects_unapproved_without_traceback(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            plan = dict(APPROVED_PLAN)
-            plan["operations"] = [dict(APPROVED_PLAN["operations"][0], approved=False)]
-            plan_path = Path(tmp) / "plan.json"
-            manifest_path = Path(tmp) / "manifest.json"
-            plan_path.write_text(json.dumps(plan), encoding="utf-8")
-
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "shared.scripts.remediate_notes",
-                    "--plan",
-                    str(plan_path),
-                    "--manifest",
-                    str(manifest_path),
-                    "--destructive-allowed",
-                ],
-                cwd=REPO_ROOT,
-                capture_output=True,
-                text=True,
-            )
-
-            self.assertNotEqual(result.returncode, 0)
-            self.assertFalse(manifest_path.exists())
-            self.assertIn("requires approval", result.stderr)
-            self.assertNotIn("Traceback", result.stderr)
-
-    def test_remediate_notes_cli_rejects_non_string_operation_without_traceback(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            plan = dict(APPROVED_PLAN)
-            plan["operations"] = [{"operation": ["delete"], "note_path": "Atomic Notes/List.md"}]
-            plan_path = Path(tmp) / "plan.json"
-            manifest_path = Path(tmp) / "manifest.json"
-            plan_path.write_text(json.dumps(plan), encoding="utf-8")
-
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "shared.scripts.remediate_notes",
-                    "--plan",
-                    str(plan_path),
-                    "--manifest",
-                    str(manifest_path),
-                    "--destructive-allowed",
-                ],
-                cwd=REPO_ROOT,
-                capture_output=True,
-                text=True,
-            )
-
-            self.assertNotEqual(result.returncode, 0)
-            self.assertFalse(manifest_path.exists())
-            self.assertIn("must state operation", result.stderr)
-            self.assertNotIn("Traceback", result.stderr)
-
-    def test_schema_uses_operation_not_operation_type_as_ssot(self):
-        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-
-        self.assertEqual(schema["$id"], "https://networked-thinking.dev/schemas/remediation-plan.schema.json")
-        self.assertNotIn("$defs", schema)
-        self.assertNotIn("operation_type", json.dumps(schema))
-        self.assertEqual(schema["properties"]["operations"]["items"], {"type": "object"})
 
 
 if __name__ == "__main__":

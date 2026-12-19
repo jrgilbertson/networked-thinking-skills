@@ -71,7 +71,6 @@ def compute_contract_digest(references_dir: Path | None = None) -> str:
         code: {
             "loss": spec.loss,
             "message": spec.message,
-            "recommendation_mode": spec.recommendation_mode,
         }
         for code, spec in FINDING_CODE_SPECS.items()
     }

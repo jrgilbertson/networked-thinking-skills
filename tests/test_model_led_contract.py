@@ -1,6 +1,9 @@
 import unittest
 import hashlib
 from copy import deepcopy
+from pathlib import Path
+
+from shared.scripts.apply_model_judgments import compose_inventory
 from shared.scripts.schema_validation import (
     ValidationError,
     validate_audit_row,
@@ -29,30 +32,18 @@ def inventory_row():
 
 
 def pending_row():
-    i = inventory_row()
-    for k in ("artifact_type", "content", "audit_mode"):
-        i.pop(k)
-    i.update(
-        row_status="skipped",
-        review_status="pending",
-        score=None,
-        dimensions=None,
-        priority=None,
-        clean=False,
-        pending_model=True,
-        findings=[],
-        recommendations=[],
-        model_judgment=None,
-        cache_status="none",
-        factual_risk=False,
-        fact_check_required=False,
+    item = inventory_row()
+    rows, _ = compose_inventory(
+        [item], [], vault_root=Path("synthetic"), source_reader=lambda _: item["content"]
     )
-    return i
+    return rows[0]
 
 
 class ModelLedContractTest(unittest.TestCase):
     def test_pending_has_no_quality_values(self):
         row = pending_row()
+        self.assertEqual(row["review_status"], "pending")
+        self.assertNotIn("recommendations", row)
         validate_audit_row(row, default_scan=True)
         for field, value in (("score", 100), ("dimensions", {}), ("clean", True)):
             changed = deepcopy(row)
