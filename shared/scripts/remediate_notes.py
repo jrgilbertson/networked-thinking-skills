@@ -41,7 +41,7 @@ def execute_repairs(
     if adapter is None:
         adapter = ObsidianAdapter(binary=obsidian_binary, timeout_seconds=COMMAND_TIMEOUT_SECONDS)
 
-    dispatched: list[str] = []
+    dispatched: dict[str, None] = {}
     for repair in validated:
         note_path = repair["note_path"]
         try:
@@ -53,7 +53,7 @@ def execute_repairs(
         # An interrupt or timeout can arrive after the app writes the note
         # but before it replies. Record the path before sending the request.
         if note_path not in dispatched:
-            dispatched.append(note_path)
+            dispatched[note_path] = None
             if on_written is not None:
                 on_written(note_path)
         try:
@@ -73,7 +73,7 @@ def execute_repairs(
             raise RemediationError(str(exc)) from exc
         assert_repair_landed(repair, before, after)
 
-    return dispatched
+    return list(dispatched)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -95,7 +95,6 @@ def main(argv: list[str] | None = None) -> int:
         _report_dispatched(dispatched)
         return 1
     except BaseException:
-        # Interrupts and unexpected errors can leave changes in the vault.
         _report_dispatched(dispatched)
         raise
     return 0
@@ -103,15 +102,11 @@ def main(argv: list[str] | None = None) -> int:
 
 def _install_termination_handler() -> None:
     """Route SIGTERM through the reporting path, where the platform allows it."""
-    try:
+    with suppress(AttributeError, ValueError, OSError):
         signal.signal(signal.SIGTERM, _raise_on_termination)
-    except (AttributeError, ValueError, OSError):
-        # No SIGTERM, or not the main thread.
-        pass
 
 
 def _raise_on_termination(signal_number: int, frame: object) -> None:
-    """Give SIGTERM the same dispatch report as Ctrl-C."""
     raise KeyboardInterrupt(f"terminated by signal {signal_number}")
 
 
@@ -129,7 +124,6 @@ def _emit(message: str, *streams: TextIO) -> None:
             with suppress(Exception):
                 stream.close()
         except Exception:
-            # A closed stream or a failing capture shim must not lose the report.
             continue
 
 

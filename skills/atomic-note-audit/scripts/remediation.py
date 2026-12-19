@@ -89,12 +89,6 @@ def _assert_replacement_repairs(repair: dict[str, Any], index: int) -> None:
 
 
 def _commands_repaired_by(before: str, find: str) -> dict[str, int]:
-    """Count commands within matched spans, including repeated commands.
-
-    Use the character after each decayed form in the note. A fragment
-    ending at the form would otherwise earn credit even if the next
-    character in the note was a letter.
-    """
     repaired: dict[str, int] = {}
     for span_start in _occurrences_of(before, find):
         span_end = span_start + len(find)
@@ -194,8 +188,6 @@ def assert_expected_occurrences(repair: dict[str, Any], content: str) -> None:
             f"but the note contains {actual}"
         )
 
-    # A fragment can end just before a letter in the note. For example, a
-    # newline followed by "eq" also matches a line beginning with "equation".
     if find.endswith(tuple(DECAYED_FORMS.values())):
         for start in _occurrences_of(content, find):
             end = start + len(find)
@@ -211,18 +203,11 @@ def assert_repair_landed(repair: dict[str, Any], before: str, after: str) -> Non
     if repair["find"] in after:
         raise RemediationError(f"{note_path}: write did not land, the matched string is still present")
 
-    # Restoring `\neq` merges lines. If the first line is tab-indented,
-    # this can hide a surviving command from the detector. Count each
-    # occurrence so fixing one `\times` cannot excuse hiding another.
-    # Unbalanced fences can mask the entire note, leaving only the exact
-    # substitution and residual-match checks in that case.
     before_counts = _visible_occurrences(before)
     after_counts = _visible_occurrences(after)
     repaired = _commands_repaired_by(before, repair["find"])
 
-    # A line merge can also reveal existing decay. Only a command whose
-    # bytes were absent before the write can have been introduced.
-    present_before = {command for command, form in DECAYED_FORMS.items() if form in before}
+    commands_present_before_masking = {command for command, form in DECAYED_FORMS.items() if form in before}
 
     concealed: list[str] = []
     introduced: list[str] = []
@@ -231,7 +216,7 @@ def assert_repair_landed(repair: dict[str, Any], before: str, after: str) -> Non
         actual = after_counts.get(command, 0)
         if actual < expected:
             concealed.append(command)
-        elif actual > expected and command not in present_before:
+        elif actual > expected and command not in commands_present_before_masking:
             introduced.append(command)
 
     if introduced:
