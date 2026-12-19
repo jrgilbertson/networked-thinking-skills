@@ -50,7 +50,7 @@ Use standard PEP 621 SemVer in [`pyproject.toml`](../pyproject.toml) (`[project]
 
 Inventory rows, model judgments, audit rows, and run manifests are temporary audit data.
 Their schemas reject unknown fields (`additionalProperties: false`). Keep the version on the
-durable configuration inside `config_snapshot` and on remediation plans.
+durable configuration inside `config_snapshot`.
 
 - `FORMAT_VERSION = "1.0.0"` in `shared/scripts/audit_review_report.py` governs the published Markdown report and its hidden ID markers.
 - Each inventory row, stored judgment, and audit row carries a `contract_digest`.

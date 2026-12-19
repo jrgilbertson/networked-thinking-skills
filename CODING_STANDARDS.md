@@ -45,7 +45,7 @@ in `skills/`, and tests in `tests/`.
 
 - Keep package SemVer in `[project].version` in `pyproject.toml`, the published
   Markdown report format in `FORMAT_VERSION = "1.0.0"` (`audit_review_report.py`),
-  and explicit versions on durable configs and remediation plans.
+  and explicit versions on durable configs.
 - Inventory rows, model judgments, audit rows, and run manifests are temporary.
   Keep their schemas strict (`additionalProperties: false`). The three per-note
   objects carry `contract_digest`, a lazy SHA-256 from `compute_contract_digest()`

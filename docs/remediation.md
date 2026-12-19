@@ -24,81 +24,71 @@ The recorder changes no source notes/cards and calls no provider. Source/card
 approval and verification below still apply. If an outcome write fails, inspect
 the actual report and source/card state before any retry of the underlying work.
 
-## Safety Gates
+## Approve and verify changes
 
-- Install the official Obsidian skills before mutation. Remediation requires
-  `obsidian-cli`, `obsidian-markdown`, and `obsidian-bases` for vault-aware file
-  edits, links, moves, and deletes.
-- Use the actual Obsidian CLI binary for app-context commands. On current macOS
-  installs this is often `obsidian-cli`, while `obsidian` may resolve to the GUI
-  app binary and should not be used for CLI automation unless it is verified to
-  print CLI help.
-- Use a remediation plan with `plan_version`, `audit_run_id`, `mode`, and
-  `operations`.
-- Use dry-run manifests to validate a plan before execution:
+1. Preview the exact changes to each note, including any new paths, links,
+   or cards. For a split, move, rename, or deletion, follow the
+   [per-note destructive dry run](#per-note-destructive-dry-run) below.
+2. Get the owner's explicit approval for each change. Keep duplicate, overlap,
+   and Anki utility decisions on hold until the learner decides. Follow
+   [Duplicate and Overlap Review](../shared/references/remediation-context.md#duplicate-and-overlap-review)
+   to record them.
+3. Run [Obsidian CLI preflight](#obsidian-cli-routing). Use the official
+   `obsidian-cli`, `obsidian-markdown`, and `obsidian-bases` skills. Immediately
+   before writing, read the note again in Obsidian. If the approved text,
+   paths, or affected links have changed, stop and get approval for the
+   revised preview.
+4. Apply the approved change through the running Obsidian app. Read back the
+   result and verify the content, paths, links, and any affected cards before
+   recording completion. If verification fails, stop and inspect the actual
+   state before retrying.
 
-```bash
-python3 scripts/remediate_notes.py --plan /path/to/remediation-plan.json --manifest /tmp/networked-thinking-remediation/dry-run-manifest.json
+## Decayed-LaTeX Repair Script
+
+Use `scripts/remediate_notes.py` only to restore LaTeX commands that turned
+into control characters. It **writes immediately** through Obsidian using
+base64 to protect backslashes. Preview the path, exact match, replacement,
+and count for each repair. Set `approved` to `true` only after the owner
+approves that repair.
+
+Save the JSON array as `repairs.json` in a private working directory. Each
+entry needs exactly these five keys.
+
+```json
+[
+  {
+    "note_path": "Atomic Notes/Product.md",
+    "approved": true,
+    "find": "2\times7",
+    "replace": "2\\times7",
+    "expected_occurrences": 1
+  }
+]
 ```
 
-- Destructive operations are `split`, `delete`, `rename`, and `move`. They
-  require explicit approval on each operation and the destructive approval gate.
-  The executable CLI flag for this gate is `--destructive-allowed`. This flag
-  only permits destructive operations to pass plan validation and appear in the
-  dry-run manifest; it does not apply changes to the vault:
+In JSON, `\t` in the match means a tab. The double backslash in the
+replacement restores a literal `\times`. Include enough surrounding text to
+identify the intended formula. A matching count alone cannot identify it.
 
 ```bash
-python3 scripts/remediate_notes.py --plan /path/to/remediation-plan.json --manifest /tmp/networked-thinking-remediation/destructive-dry-run-manifest.json --destructive-allowed
+python3 scripts/remediate_notes.py --spec repairs.json --vault "My Vault"
 ```
 
-- Split operations must include `delete_original: true` and approved
-  `proposed_outputs` with `note_path` and `content` for each child note.
-- Duplicate and overlap findings are review candidates only. Do not auto-merge
-  notes.
-- In autonomous audit-review batches, hold likely duplicate, overlap, or
-  Anki-YAGNI notes instead of forcing them to a clean score. Summarize each hold
-  at the batch checkpoint with the candidate note, the nearby overlapping note
-  or memorization concern, and the recommended user decision. Do not delete,
-  merge, remove Anki markers, or rewrite the held note until the learner
-  approves the specific outcome.
+Pass `--obsidian-binary obsidian-cli` if needed. The helper validates the
+whole array before reading a note. Paths must be vault-relative Markdown
+paths, counts must be positive integers, and each replacement must restore
+only the decayed commands. Before each write it checks the current count and
+rejects a command that runs into another letter, such as a newline and
+`eq` at the start of a line that reads `equation`.
+Afterward it reads back the note and stops if the match remains,
+another decayed command was hidden or introduced, or any other text changed.
 
-## Execute Approved Edits
-
-`--execute` applies a plan's `edit` operations to the vault. Every write goes
-through the running Obsidian app; there is no filesystem fallback. It requires
-`--vault`, and `--obsidian-binary` overrides the default `obsidian` when that
-name resolves to the GUI app binary rather than the CLI:
-
-```bash
-python3 scripts/remediate_notes.py --plan /path/to/remediation-plan.json --manifest /tmp/networked-thinking-remediation/execute-manifest.json --execute --vault "My Vault" --obsidian-binary obsidian-cli
-```
-
-Execution is narrower than dry-run validation. `edit` is the only executable
-operation, so a plan carrying any other operation writes nothing. Each
-operation must state `approved: true`, even though `edit` passes dry-run
-validation unapproved, and must carry `note_path`, `find`, `replace`, and a
-positive `expected_occurrences`. The whole plan is checked before the first
-write. `find` and `replace` are checked as a matched pair: `find` must carry a
-control character, because that is the corruption being matched, and `replace`
-must carry none, because it restores the literal backslash sequence. A
-`replace` that still contains `find` is refused too, since it cannot repair.
-
-Two gates then guard each note. Immediately before the write, the note's
-current content must contain exactly `expected_occurrences` of `find`; a note
-that changed since the plan was written is refused rather than repaired
-blindly. Immediately after the write, the note is read back and must have the
-matched string gone, no newly introduced decayed commands, no decayed command
-concealed from the audit rather than repaired, and no change beyond the
-replacement itself.
-
-A failed gate halts the batch and leaves the completed writes in place. The
-command then reports `dispatched_note=<path>` for each note it sent a write
-for and `dispatched_note_count=<count>`, and the manifest records
-`executed: true` with `dispatched_note_paths`. That list is the operator's
-account of what to roll back. It names every note a write was sent for, including
-one whose write may not have completed, so inspect each rather than assuming it
-changed. On success the command prints `operation_count=` and
-`dispatched_note_count=`.
+On success, stdout reports `operation_count=` and `dispatched_note_count=`.
+A failure or interruption leaves earlier writes in place. The helper reports
+each distinct `dispatched_note=<path>` and `dispatched_note_count=` on stderr,
+falling back to stdout. Capture stderr separately when piping output. Inspect
+every listed note before retrying or rolling back, including the last one,
+whose write may be incomplete.
 
 ## Obsidian CLI Routing
 
@@ -207,42 +197,3 @@ cross an Obsidian wikilink because Anki renders those as HTML:
 ```bash
 python3 scripts/verify_anki_notes.py --vault /path/to/vault --spec /tmp/anki-verify.json
 ```
-
-Do not treat a dry-run manifest or summary as permission to mutate the vault.
-Approval must happen after the user sees the expected effects.
-
-## Modes
-
-- `improve-in-place`: Edit one DAE note while preserving its path unless a
-  rename is separately approved.
-- `split-multi-note`: Propose child notes, rebuild aliases and links, then
-  delete the original only after approval and Obsidian-aware preflight. Create
-  Anki-intended child notes through Obsidian app-context APIs before the first
-  Obsidian-to-Anki scan; do not use direct filesystem path writes.
-- `rehome-non-DAE`: Recommend a better home for source material or non-DAE
-  notes. Do not move automatically.
-- `link-parent`: Add or propose a structure-note link so the atomic note has a
-  parent context.
-- `mark-factual-risk`: Mark broad or high-risk claims for fact checking before
-  treating them as reliable.
-- `duplicate-overlap-review`: Compare candidate notes against related notes and
-  decide whether to keep, rewrite, split, or manually merge.
-
-## Minimal Plan Shape
-
-```json
-{
-  "plan_version": "1.0.0",
-  "audit_run_id": "baseline-YYYYMMDD",
-  "mode": "improve-in-place",
-  "operations": [
-    {
-      "operation": "edit",
-      "note_path": "Atomic Notes/Example.md",
-      "priority": "P1"
-    }
-  ]
-}
-```
-
-Use `operation`, not the legacy `operation_type` key.
