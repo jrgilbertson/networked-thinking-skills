@@ -1,4 +1,5 @@
 import unittest
+from urllib.parse import quote
 
 from shared.scripts.audit_review_report import (
     ReviewError, add_item, parse_report, render_report, new_report, note_link, note_target,
@@ -19,6 +20,20 @@ My follow-up observation must survive.
 
 
 class ReviewReportTest(unittest.TestCase):
+    def test_note_link_strips_only_a_12_digit_prefix_followed_by_whitespace(self):
+        for stem, label in [
+            ('202601010101 Sample concept', 'Sample concept'),
+            ('2026010101010 Sample concept', '2026010101010 Sample concept'),
+            ('20260101010101 Sample concept', '20260101010101 Sample concept'),
+            ('202601010101Topic', '202601010101Topic'),
+            ('202601010101  Topic [a]|b & c', r'Topic \[a\]\|b &amp; c'),
+        ]:
+            with self.subTest(stem=stem):
+                path = f'Atomic Notes/{stem}.md'
+                link = note_link(path)
+                self.assertEqual(link, f'[{label}](<{quote(path)}>)')
+                self.assertEqual(note_target(link), path)
+
     def test_report_alone_recovers_mixed_actions_and_preserves_all_text(self):
         report = parse_report(REPORT, run_id='synthetic', scope='selected:one')
         item = report.items[0]

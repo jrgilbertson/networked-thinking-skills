@@ -1,0 +1,1 @@
+- Audit inventory and report links now use `markdown_parse.TIMESTAMP_PREFIX_RE` to strip only 12-digit timestamps (`YYYYMMDDHHMM`) followed by whitespace. Labels retain 13- and 14-digit prefixes.

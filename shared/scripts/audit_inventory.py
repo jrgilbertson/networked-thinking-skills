@@ -17,6 +17,7 @@ if __package__ in (None, ""):
 from shared.scripts.config import DEFAULT_CONFIG, resolve_config
 from shared.scripts.markdown_parse import (
     HTML_COMMENT_RE,
+    TIMESTAMP_PREFIX_RE,
     _extract_anki_card_texts,
     _mask_fenced_code_blocks,
     _mask_indented_code_blocks,
@@ -186,7 +187,7 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
                 checks.append(_check("link_fragment_unchecked", "links", f"Target file exists; fragment not checked: {target}", status="not_checked"))
             else:
                 checks.append(_check("link_target" if resolved else "unresolved_link", "links", f"Link target resolves: {target}" if resolved else f"Repair the unresolved or ambiguous link: {target}", status="passed" if resolved else "failed"))
-        label = re.sub(r"^\d{12,14}\s+", "", path.stem).replace("|", " ").replace("]", "")
+        label = TIMESTAMP_PREFIX_RE.sub("", path.stem).replace("|", " ").replace("]", "")
         row = dict(
             artifact_type="audit_inventory",
             run_id=run_id,

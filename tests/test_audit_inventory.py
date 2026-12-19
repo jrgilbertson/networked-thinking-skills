@@ -26,6 +26,24 @@ class AuditInventoryTest(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(content)
 
+    def test_note_link_strips_only_a_12_digit_prefix_followed_by_whitespace(self):
+        cases = [
+            ('202601010101 Sample concept', 'Sample concept'),
+            ('2026010101010 Sample concept', '2026010101010 Sample concept'),
+            ('20260101010101 Sample concept', '20260101010101 Sample concept'),
+            ('202601010101Topic', '202601010101Topic'),
+            ('202601010101  Topic|[draft]', 'Topic [draft'),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            for stem, label in cases:
+                with self.subTest(stem=stem):
+                    rows = inventory_vault(
+                        Path(d), run_id='synthetic', note_paths=[f'Atomic Notes/{stem}.md'],
+                        content_reader=lambda path: '# Synthetic', parent_targets=set(),
+                        link_resolver=lambda target, source: True,
+                    )
+                    self.assertEqual(rows[0]['note_link'], f'[[Atomic Notes/{stem}|{label}]]')
+
     def test_inventory_is_unscored_and_exact_checks_resolve_links(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

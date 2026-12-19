@@ -9,6 +9,8 @@ from pathlib import PurePosixPath
 import re
 from urllib.parse import quote, unquote
 
+from markdown_parse import TIMESTAMP_PREFIX_RE
+
 
 FORMAT_VERSION = "1.0.0"
 TABLE_HEADER = "| # | Priority | Note | Recommendation | Action taken |"
@@ -73,7 +75,7 @@ def identity(text: str) -> str:
 
 def note_link(path: str) -> str:
     _safe_path(path)
-    label = re.sub(r"^\d{12,14}\s+", "", PurePosixPath(path).stem)
+    label = TIMESTAMP_PREFIX_RE.sub("", PurePosixPath(path).stem)
     label = re.sub(r"([\\`*_\[\]])", r"\\\1", html.escape(label))
     return f"[{table_safe(label)}](<{quote(path, safe='/')}>)"
 
