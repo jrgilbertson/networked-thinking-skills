@@ -62,6 +62,7 @@ def execute_repairs(
                 find=repair["find"],
                 replace=repair["replace"],
                 expected_occurrences=repair["expected_occurrences"],
+                expected_text=before,
                 vault=vault,
             )
         except ObsidianTransportError as exc:
@@ -76,12 +77,19 @@ def execute_repairs(
     return list(dispatched)
 
 
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    entry = dict(pairs)
+    if len(entry) != len(pairs):
+        raise RemediationError("Repair spec contains duplicate fields")
+    return entry
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     dispatched: list[str] = []
     _install_termination_handler()
     try:
-        repairs = json.loads(args.spec.read_text(encoding="utf-8"))
+        repairs = json.loads(args.spec.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields)
         execute_repairs(
             repairs,
             vault=args.vault,

@@ -103,7 +103,7 @@ consolidation or deletion; keep ambiguous decisions held.
 Use this command only for decayed LaTeX. **It writes immediately.** Preview
 each path, match, replacement, and count. Set `approved` to `true` only after
 the owner explicitly approves that repair. Save `repairs.json` in a private
-working directory as an array with exactly these five keys per repair.
+working directory as an array. Include each of these five keys exactly once per repair.
 
 ```json
 [
@@ -127,7 +127,8 @@ python3 scripts/remediate_notes.py --spec repairs.json --vault "My Vault"
 
 Add `--obsidian-binary <bin>` to select a verified CLI. The script validates
 the whole array, checks each count just before writing through Obsidian with
-base64, then reads back the note to verify the exact repair.
+base64, then reads back the note to verify the exact repair. The write stops
+if the note changed after the check.
 
 Success prints `operation_count=` and `dispatched_note_count=` on stdout.
 On failure or interruption, earlier writes remain. Capture stderr separately

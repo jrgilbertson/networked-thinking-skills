@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import PurePosixPath
+import re
 from typing import Any
 import unicodedata
 
@@ -41,7 +42,7 @@ def validate_repairs(repairs: Any) -> list[dict[str, Any]]:
             not isinstance(path, str)
             or "\\" in path
             or ":" in path
-            or any(ord(char) < 32 or ord(char) == 127 for char in path)
+            or any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in path)
             or any(part in {"", ".", ".."} for part in path.split("/"))
             or PurePosixPath(path).suffix != ".md"
         ):
@@ -88,22 +89,19 @@ def _assert_replacement_repairs(repair: dict[str, Any], index: int) -> None:
         )
 
 
-def _commands_repaired_by(before: str, find: str) -> dict[str, int]:
+def _commands_repaired_by(before: str, find: str, visible: dict[str, list[int]]) -> dict[str, int]:
+    """Credit only visible commands within the non-overlapping spans replaced."""
     repaired: dict[str, int] = {}
-    for span_start in _occurrences_of(before, find):
-        span_end = span_start + len(find)
-        for command, form in DECAYED_FORMS.items():
-            for start in _occurrences_of(before, form):
-                if start < span_start or start + len(form) > span_end:
-                    continue
-                following = before[start + len(form):start + len(form) + 1]
-                if not following.isalpha():
+    for match in re.finditer(re.escape(find), before):
+        for command, starts in visible.items():
+            for start in starts:
+                if match.start() <= start and start + len(DECAYED_FORMS[command]) <= match.end():
                     repaired[command] = repaired.get(command, 0) + 1
     return repaired
 
 
-def _visible_occurrences(text: str) -> dict[str, int]:
-    """How many decayed occurrences the detector actually reports.
+def _visible_occurrences(text: str) -> dict[str, list[int]]:
+    """Offsets of decayed occurrences the detector actually reports.
 
     Asks `decayed_latex_commands` rather than re-deriving its masking, so this
     cannot drift from the rules the audit applies. Each occurrence is tested
@@ -112,7 +110,7 @@ def _visible_occurrences(text: str) -> dict[str, int]:
     the note's line structure and every mask stay exactly as they were and the
     only thing that changes is which occurrence is left to report.
     """
-    counts: dict[str, int] = {}
+    visible: dict[str, list[int]] = {}
     for command, form in DECAYED_FORMS.items():
         starts = _occurrences_of(text, form)
         if not starts:
@@ -124,8 +122,8 @@ def _visible_occurrences(text: str) -> dict[str, int]:
                 if start != kept:
                     probe = probe[:start] + stand_in + probe[start + len(form):]
             if command in decayed_latex_commands(probe):
-                counts[command] = counts.get(command, 0) + 1
-    return counts
+                visible.setdefault(command, []).append(kept)
+    return visible
 
 
 def _occurrences_of(text: str, form: str) -> list[int]:
@@ -203,17 +201,17 @@ def assert_repair_landed(repair: dict[str, Any], before: str, after: str) -> Non
     if repair["find"] in after:
         raise RemediationError(f"{note_path}: write did not land, the matched string is still present")
 
-    before_counts = _visible_occurrences(before)
-    after_counts = _visible_occurrences(after)
-    repaired = _commands_repaired_by(before, repair["find"])
+    visible_before = _visible_occurrences(before)
+    visible_after = _visible_occurrences(after)
+    repaired = _commands_repaired_by(before, repair["find"], visible_before)
 
     commands_present_before_masking = {command for command, form in DECAYED_FORMS.items() if form in before}
 
     concealed: list[str] = []
     introduced: list[str] = []
-    for command in sorted(set(before_counts) | set(after_counts)):
-        expected = before_counts.get(command, 0) - repaired.get(command, 0)
-        actual = after_counts.get(command, 0)
+    for command in sorted(set(visible_before) | set(visible_after)):
+        expected = len(visible_before.get(command, ())) - repaired.get(command, 0)
+        actual = len(visible_after.get(command, ()))
         if actual < expected:
             concealed.append(command)
         elif actual > expected and command not in commands_present_before_masking:

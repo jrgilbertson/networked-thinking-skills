@@ -52,7 +52,7 @@ and count for each repair. Set `approved` to `true` only after the owner
 approves that repair.
 
 Save the JSON array as `repairs.json` in a private working directory. Each
-entry needs exactly these five keys.
+entry needs each of these five keys exactly once.
 
 ```json
 [
@@ -75,11 +75,12 @@ python3 scripts/remediate_notes.py --spec repairs.json --vault "My Vault"
 ```
 
 Pass `--obsidian-binary obsidian-cli` if needed. The helper validates the
-whole array before reading a note. Paths must be vault-relative Markdown
-paths, counts must be positive integers, and each replacement must restore
+whole array before reading a note. Use vault-relative Markdown paths without
+control characters or line breaks. Counts must be positive integers. Each replacement must restore
 only the decayed commands. Before each write it checks the current count and
 rejects a command that runs into another letter, such as a newline and
-`eq` at the start of a line that reads `equation`.
+`eq` at the start of a line that reads `equation`. If the note changes
+between this check and the write, Obsidian refuses the repair.
 Afterward it reads back the note and stops if the match remains,
 another decayed command was hidden or introduced, or any other text changed.
 

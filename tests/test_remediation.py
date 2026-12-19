@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -23,9 +24,11 @@ from shared.scripts.remediate_notes import execute_repairs
 from shared.scripts.remediation import (
     RemediationError,
     _commands_repaired_by,
+    _visible_occurrences,
     assert_repair_landed,
     validate_repairs,
 )
+from tests.test_audit_report_publication import AppAdapter
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -183,9 +186,26 @@ class ExecutePathTest(unittest.TestCase):
             None, "", "/abs.md", "../escape.md", "Notes/../escape.md", "Notes/./same.md",
             "Notes//same.md", "Atomic Notes\\bad.md", "C:/bad.md", "Atomic Notes/not-md.txt",
             "line\nbreak.md", "tab\tname.md", "nul\x00.md", "del\x7f.md",
+            "line\x85break.md", "line\u2028break.md", "line\u2029break.md",
         ):
             with self.subTest(path=path):
                 self.assert_invalid_spec([repair("Atomic Notes/First.md"), repair(path)], "note_path")
+
+    def test_repeated_fields_in_a_later_repair_stop_the_entire_batch(self):
+        path = self.root / "duplicates.json"
+        first = json.dumps(repair("First.md"))
+        second = json.dumps(repair("Second.md"))
+        for field in ('"approved": false', '"note_path": "Other.md"'):
+            with self.subTest(field=field):
+                duplicate = second.replace("{", "{" + field + ", ", 1)
+                path.write_text(f"[{first}, {duplicate}]", encoding="utf-8")
+                with patch.object(remediate_notes, "ObsidianAdapter") as adapter:
+                    with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                        code = remediate_notes.main(["--spec", str(path), "--vault", "test-vault"])
+                self.assertEqual(code, 1)
+                self.assertIn("duplicate", stderr.getvalue())
+                self.assertIn("dispatched_note_count=0", stderr.getvalue())
+                adapter.assert_not_called()
 
     def test_execution_uses_the_validated_snapshot(self):
         first = self.write_note("First.md")
@@ -620,6 +640,20 @@ class ExecutePathTest(unittest.TestCase):
             decayed_latex_commands(landed.decode("utf-8")), ["\\times"]
         )
 
+    def test_repairing_a_masked_match_cannot_excuse_hiding_a_visible_survivor(self):
+        path = self.write_note("Hidden.md", "# T\n\n\t$2\times3$ and $a\neq b$ then $2\times f$\n")
+        other = self.write_note("Next.md")
+        adapter = FakeObsidianApp(self.root)
+        entry = repair(
+            path, find="2\times3$ and $a\neq", replace="2\\times3$ and $a\\neq", expected_occurrences=1
+        )
+        with patch.object(remediate_notes, "ObsidianAdapter", return_value=adapter):
+            with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                self.assertEqual(remediate_notes.main(self.spec_args([entry, repair(other)])), 1)
+        self.assertIn("concealed", stderr.getvalue())
+        self.assertIn(f"dispatched_note={path}", stderr.getvalue())
+        self.assertEqual(adapter.written, [path])
+
     def test_repair_that_reveals_existing_corruption_is_not_refused(self):
         """Revealing corruption already on disk must never halt a batch.
 
@@ -650,8 +684,9 @@ class ExecutePathTest(unittest.TestCase):
         """
         note = "# T\n\nthe $a\tother thing\n"
 
-        self.assertEqual(_commands_repaired_by(note, "$a\to"), {})
-        self.assertEqual(_commands_repaired_by("# T\n\nthe $a\to b$\n", "$a\to"), {"\\to": 1})
+        self.assertEqual(_commands_repaired_by(note, "$a\to", _visible_occurrences(note)), {})
+        note = "# T\n\nthe $a\to b$\n"
+        self.assertEqual(_commands_repaired_by(note, "$a\to", _visible_occurrences(note)), {"\\to": 1})
 
     def test_command_boundary_is_checked_in_the_note_before_dispatch(self):
         for note, find, replace, count in (
@@ -670,6 +705,27 @@ class ExecutePathTest(unittest.TestCase):
                 self.assertEqual(dispatched, [])
                 self.assertEqual([payload_of(call)["action"] for call in adapter.calls], ["read"])
                 self.assertEqual((self.root / path).read_bytes(), note.encode())
+
+    @unittest.skipUnless(shutil.which("node"), "Node executes the generated Obsidian code")
+    def test_app_refuses_a_same_count_edit_between_validation_and_write(self):
+        path = "Bound.md"
+        before = "The bound is $α\neq b$."
+        edited = "See the following\nequation."
+        entry = repair(path, find="\neq", replace="\\neq", expected_occurrences=1)
+        for concurrent in (None, edited):
+            with self.subTest(concurrent=concurrent):
+                app = AppAdapter({path: before}, concurrent=concurrent)
+                adapter = ObsidianAdapter()
+                with patch.object(adapter, "run", app.run):
+                    if concurrent is None:
+                        execute_repairs([entry], adapter, vault="test-vault")
+                        self.assertEqual(app.files[path], "The bound is $α\\neq b$.")
+                        self.assertEqual(app.writes, [path])
+                    else:
+                        with self.assertRaisesRegex(RemediationError, "changed after read"):
+                            execute_repairs([entry], adapter, vault="test-vault")
+                        self.assertEqual(app.files[path], edited)
+                        self.assertEqual(app.writes, [])
 
     def test_transport_failure_is_reported_as_a_refusal_not_a_crash(self):
         """A real transport fault, rather than an application-level rejection."""
@@ -1097,6 +1153,7 @@ class ExecutePathTest(unittest.TestCase):
             find="\times",
             replace="\\times",
             expected_occurrences=2,
+            expected_text=CORRUPTED_NOTE,
         )
         code = ObsidianAdapter(binary=sys.executable).run(
             [
@@ -1116,6 +1173,7 @@ class ExecutePathTest(unittest.TestCase):
         )
         self.assertEqual(payload["replace"], "\\times")
         self.assertEqual(payload["find"], "\times")
+        self.assertNotIn(CORRUPTED_NOTE, payload.values())
 
     def test_newline_borne_repair_rejoins_the_split_math(self):
         note_path = self.write_note("Bound.md", "# Bound\n\nThe value is $a\neq b$.\n")
