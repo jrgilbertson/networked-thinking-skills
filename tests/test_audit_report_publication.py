@@ -121,7 +121,7 @@ class ReportPublicationTest(unittest.TestCase):
     def test_refresh_requires_exact_parent_even_for_a_legacy_report(self):
         path = 'Reviews/Audits/203001020304 Atomic note audit.md'
         nested = 'Reviews/Atomic Note Audits/Team/203001020304 Atomic note audit.md'
-        for target, folder in [(path, None), (path, 'Reviews/Other'), (path, 'Reviews'), (nested, None)]:
+        for target, folder in [(path, None), (path, 'Reviews/Checks'), (path, 'Reviews'), (nested, None)]:
             with self.subTest(target=target, folder=folder):
                 adapter = AppAdapter({target: TABLE_HEADER})
                 before = dict(adapter.files)

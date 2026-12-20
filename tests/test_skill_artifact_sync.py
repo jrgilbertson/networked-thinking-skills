@@ -27,9 +27,11 @@ class SkillArtifactSyncTest(unittest.TestCase):
         audit = ARTIFACT_SPECS["atomic-note-audit"]
         self.assertIn("model-judgment.schema.json", audit.schemas)
         self.assertNotIn("remediation-plan.schema.json", audit.schemas)
+        self.assertNotIn("config.schema.json", audit.schemas)
         self.assertIn("audit_inventory.py", audit.scripts)
         self.assertIn("obsidian_cli.py", audit.scripts)
         self.assertNotIn("audit_engine.py", audit.scripts)
+        self.assertNotIn("config.py", audit.scripts)
         self.assertNotIn("audit_notes.py", audit.scripts)
         self.assertNotIn("make_fixture_vault.py", audit.scripts)
 
