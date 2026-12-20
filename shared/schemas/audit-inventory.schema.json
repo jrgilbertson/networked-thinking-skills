@@ -14,7 +14,6 @@
     "modified_time",
     "contract_digest",
     "audit_mode",
-    "config_snapshot",
     "integrity_checks"
   ],
   "properties": {
@@ -55,9 +54,6 @@
     "audit_mode": {
       "type": "string",
       "minLength": 1
-    },
-    "config_snapshot": {
-      "type": "object"
     },
     "integrity_checks": {
       "type": "array",

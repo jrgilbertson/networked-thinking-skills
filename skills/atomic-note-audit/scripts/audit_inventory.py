@@ -198,7 +198,6 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
             modified_time=_utc_now(),
             contract_digest=digest,
             audit_mode=mode,
-            config_snapshot=config,
             integrity_checks=checks,
         )
         rows.append(row)

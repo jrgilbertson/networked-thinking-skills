@@ -78,7 +78,6 @@ VALID_ROW = {
     "cache_status": "miss",
     "factual_risk": False,
     "fact_check_required": False,
-    "config_snapshot": {},
     "contract_digest": SAMPLE_DIGEST,
     "integrity_checks": [],
 }
@@ -87,7 +86,6 @@ VALID_MANIFEST = {
     "run_id": "run-1",
     "started_at": "2026-06-05T12:00:00Z",
     "ended_at": "2026-06-05T12:00:01Z",
-    "config_snapshot": {},
     "total_notes": 1,
     "row_status_counts": {
         "complete": 1,
@@ -125,6 +123,20 @@ VALID_MANIFEST = {
 class SchemaValidationTest(unittest.TestCase):
     def test_valid_row_passes(self):
         validate_audit_row(deepcopy(VALID_ROW), default_scan=True)
+
+    def test_legacy_config_snapshots_fail(self):
+        with self.assertRaisesRegex(ValidationError, "unsupported keys: config_snapshot"):
+            validate_audit_row(dict(VALID_ROW, config_snapshot={}), default_scan=True)
+        with self.assertRaisesRegex(ValidationError, "unsupported keys: config_snapshot"):
+            validate_run_manifest(dict(VALID_MANIFEST, config_snapshot={}))
+
+    def test_audit_schemas_omit_config_snapshot(self):
+        for name in ("audit-inventory", "audit-row", "run-manifest"):
+            with self.subTest(schema=name):
+                text = (REPO_ROOT / "shared" / "schemas" / f"{name}.schema.json").read_text(encoding="utf-8")
+                self.assertNotIn("config_snapshot", text)
+                self.assertNotIn("config.schema.json", text)
+                self.assertIs(json.loads(text)["additionalProperties"], False)
 
     def test_legacy_row_versions_fail(self):
         for version in ("1.0.0", "2.0.0", "3.0.0"):
