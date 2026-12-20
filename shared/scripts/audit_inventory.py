@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import sys
@@ -51,7 +52,7 @@ def _validate_folders(*folders: str | None) -> None:
             raise ValidationError(f"expected a vault-relative folder: {folder!r}")
 
 
-def _inventory_folder(vault: Path, override: str | None, default: str, *, scan: bool) -> Path:
+def _inventory_folder(vault: Path, override: str | None, default: str, *, scan: bool) -> Path | None:
     folder = override if override is not None else default
     path = vault / folder
     try:
@@ -60,16 +61,32 @@ def _inventory_folder(vault: Path, override: str | None, default: str, *, scan: 
         raise ValidationError(f"cannot resolve inventory folder: {folder}") from exc
     if not resolved.is_relative_to(vault):
         raise ValidationError(f"folder must stay inside vault: {folder}")
-    require_directory = scan if override is not None else path.exists()
-    if require_directory and not path.is_dir():
+    if override is None:
+        try:
+            path.stat()
+        except FileNotFoundError:
+            return None
+    if (scan or override is None) and not path.is_dir():
         raise ValidationError(f"expected an existing directory: {folder}")
     return path
 
 
-def _load_structure_targets(vault: Path, structure_folder: Path) -> set[str]:
+def _markdown_paths(vault: Path, folder: Path | None) -> list[str]:
+    if folder is None:
+        return []
+
+    def fail_scan(error: OSError) -> None:
+        raise ValidationError(f"cannot scan {folder.relative_to(vault)}: {error}") from error
+
+    return [(Path(root) / name).relative_to(vault).as_posix()
+            for root, _, files in os.walk(folder, onerror=fail_scan)
+            for name in files if name.endswith(".md")]
+
+
+def _load_structure_targets(vault: Path, structure_folder: Path | None) -> set[str]:
     targets: set[str] = set()
-    for path in sorted(structure_folder.rglob("*.md")):
-        source = source_path(vault, path.relative_to(vault).as_posix())
+    for path in sorted(_markdown_paths(vault, structure_folder)):
+        source = source_path(vault, path)
         for target in extract_wikilinks(source.read_text(encoding="utf-8")):
             normalized = _normalize_wikilink_target(target)
             if normalized:
@@ -95,8 +112,11 @@ def _relative_note_path(note_path: str) -> PurePosixPath:
 
 def source_path(vault: Path, note_path: str) -> Path:
     relative = _relative_note_path(note_path)
-    vault = vault.resolve()
-    path = (vault / relative).resolve()
+    try:
+        vault = vault.resolve()
+        path = (vault / relative).resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ValidationError(f"cannot resolve note path: {note_path}") from exc
     if not path.is_relative_to(vault):
         raise ValidationError(f"note path must stay inside vault: {note_path}")
     return path
@@ -184,7 +204,7 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
         atomic = _inventory_folder(vault, atomic_notes_folder, DEFAULT_ATOMIC_NOTES_FOLDER, scan=note_paths is None)
         structure = _inventory_folder(vault, structure_notes_folder, DEFAULT_STRUCTURE_NOTES_FOLDER, scan=parent_targets is None)
         if note_paths is None:
-            note_paths = [p.relative_to(vault).as_posix() for p in atomic.rglob("*.md")]
+            note_paths = _markdown_paths(vault, atomic)
         if parent_targets is None:
             parent_targets = _load_structure_targets(vault, structure)
         if link_resolver is None:

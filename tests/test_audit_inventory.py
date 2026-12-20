@@ -2,6 +2,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -93,6 +94,39 @@ class AuditInventoryTest(unittest.TestCase):
                     self.assert_invalid_inventory(root)
                     self.assert_invalid_inventory(root, selected=True)
                     (root / default).unlink()
+
+    def test_unreadable_scan_folders_do_not_produce_partial_inventories(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = (Path(d) / 'vault').resolve()
+            self.make_note(root, 'First.md', '# First')
+            folder = root / 'Library'
+            nested = folder / 'Nested'
+            nested.mkdir(parents=True)
+            (nested / 'Index.md').write_text('[[First]]')
+            scandir = os.scandir
+
+            def guarded_scan(path):
+                if Path(path) == blocked:
+                    raise PermissionError('cannot list folder')
+                return scandir(path)
+
+            for flag in ('--atomic-notes-folder', '--structure-notes-folder'):
+                for blocked in (folder, nested):
+                    with self.subTest(flag=flag, blocked=blocked), patch('os.scandir', guarded_scan):
+                        status, errors = self.run_cli(root, flag, 'Library')
+                        self.assertEqual(status, 1)
+                        self.assertIn('cannot list folder', errors)
+                        self.assertFalse((root.parent / 'evidence/inventory.jsonl').exists())
+
+    def test_structure_note_symlink_loop_is_a_handled_cli_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            (root / 'Maps').mkdir(parents=True)
+            (root / 'Maps/Loop.md').symlink_to('Loop.md')
+            status, errors = self.run_cli(root, '--structure-notes-folder', 'Maps')
+            self.assertEqual(status, 1)
+            self.assertIn('Loop.md', errors)
+            self.assertNotIn('Traceback', errors)
 
     def test_unsafe_folder_syntax_fails_before_path_resolution(self):
         unsafe = ('', '/Absolute', 'A//B', 'A/', 'A/../B', 'A/./B', 'A\\B', 'A:B',

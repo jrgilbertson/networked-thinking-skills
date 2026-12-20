@@ -122,14 +122,14 @@ def publish_report(adapter: ObsidianAdapter, *, vault: str, draft: str, timestam
     if not result.ok:
         raise ReviewError("Report publication failed or is uncertain; inspect the actual report before retrying: "
                           + (result.stderr or result.stdout or str(result.returncode)).strip())
+    expected_path = report_path or f"{output_folder or DEFAULT_AUDIT_OUTPUT_FOLDER}/{payload['basename']}"
     try:
         receipt = json.loads(decode_eval_base64_output(result.stdout))
         if (not isinstance(receipt, dict) or set(receipt) != {"path", "links_verified", "retired_targets_verified"}
-                or not isinstance(receipt["path"], str) or not is_vault_relative_path(receipt["path"])
+                or receipt["path"] != expected_path
                 or type(receipt["links_verified"]) is not int or receipt["links_verified"] != len(payload["targets"])
                 or type(receipt["retired_targets_verified"]) is not int
-                or receipt["retired_targets_verified"] != len(payload["retiredTargets"])
-                or (report_path is not None and receipt["path"] != report_path)):
+                or receipt["retired_targets_verified"] != len(payload["retiredTargets"])):
             raise ReviewError("Invalid publication acknowledgement")
     except (ValueError, ObsidianTransportError) as exc:
         raise ReviewError("Publication response is uncertain; inspect the actual report before retrying") from exc

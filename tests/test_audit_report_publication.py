@@ -1,3 +1,4 @@
+import base64
 import json
 from pathlib import Path
 import shutil
@@ -22,6 +23,18 @@ UNSAFE_FOLDERS = (
 
 
 class OutputFolderTest(unittest.TestCase):
+    def test_creation_requires_the_exact_report_path_in_the_receipt(self):
+        adapter = Mock()
+        for folder, path in ((None, 'Other/203001020304 Atomic note audit.md'),
+                             ('Reviews/Audits', 'Reviews/Audits/Other.md')):
+            with self.subTest(folder=folder, path=path):
+                receipt = dict(path=path, links_verified=1, retired_targets_verified=0)
+                encoded = base64.b64encode(json.dumps(receipt).encode()).decode()
+                adapter.run.return_value = CommandResult(True, '=> ' + encoded, '', 0)
+                with self.assertRaises(ReviewError):
+                    publish_report(adapter, vault='Synthetic vault', draft=REPORT,
+                                   timestamp='203001020304', output_folder=folder)
+
     def test_unsafe_folders_fail_before_invoking_obsidian(self):
         adapter = Mock()
         adapter.run.side_effect = AssertionError('Unsafe folder reached Obsidian')
