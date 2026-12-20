@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -99,6 +100,7 @@ class ObsidianAdapter:
         find: str,
         replace: str,
         expected_occurrences: int,
+        expected_text: str,
         vault: str | None = None,
     ) -> None:
         """Substitute one exact string inside a note, inside the running app.
@@ -113,6 +115,7 @@ class ObsidianAdapter:
             find=find,
             replace=replace,
             expected_occurrences=expected_occurrences,
+            expected_text=expected_text,
         )
         result = self.run(_eval_args(code, vault))
         if not result.ok:
@@ -136,6 +139,7 @@ def build_replace_in_note_code(
     find: str,
     replace: str,
     expected_occurrences: int,
+    expected_text: str,
 ) -> str:
     return _eval_code(
         {
@@ -144,9 +148,13 @@ def build_replace_in_note_code(
             "find": find,
             "replace": replace,
             "expected_occurrences": expected_occurrences,
+            # Keep full note contents out of the command line.
+            "expected_sha256": hashlib.sha256(expected_text.encode("utf-8")).hexdigest(),
         },
         " let replaced = 0;"
         " await app.vault.process(file, (data) => {"
+        ' if (require("crypto").createHash("sha256").update(data).digest("hex") !== payload.expected_sha256) {'
+        ' throw new Error("note changed after read: " + payload.path); }'
         " const parts = data.split(payload.find);"
         " replaced = parts.length - 1;"
         " if (replaced !== payload.expected_occurrences) {"

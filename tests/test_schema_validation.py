@@ -8,7 +8,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from shared.scripts.finding_codes import ALLOWED_FINDING_CODES, FINDING_RECOMMENDATION_MODES
+from shared.scripts.finding_codes import ALLOWED_FINDING_CODES
 from shared.scripts.schema_validation import (
     ValidationError,
     validate_audit_row,
@@ -74,7 +74,6 @@ VALID_ROW = {
         "metadata_card_safety": 100,
     },
     "findings": [],
-    "recommendations": [],
     "model_judgment": VALID_EMBEDDED_MODEL_JUDGMENT,
     "cache_status": "miss",
     "factual_risk": False,
@@ -237,7 +236,6 @@ class SchemaValidationTest(unittest.TestCase):
                     clean=False,
                     pending_model=True,
                     findings=[],
-                    recommendations=[],
                     model_judgment=None,
                     cache_status="none",
                 )
@@ -297,10 +295,10 @@ class SchemaValidationTest(unittest.TestCase):
         with self.assertRaises(ValidationError):
             validate_audit_row(row, default_scan=True)
 
-    def test_recommendations_must_be_list_of_objects(self):
+    def test_audit_row_rejects_legacy_recommendations(self):
         row = deepcopy(VALID_ROW)
-        row["recommendations"] = {"mode": "improve-in-place", "message": "Tighten one alias."}
-        with self.assertRaises(ValidationError):
+        row["recommendations"] = []
+        with self.assertRaisesRegex(ValidationError, "unsupported keys: recommendations"):
             validate_audit_row(row, default_scan=True)
 
     def test_unknown_finding_code_fails(self):
@@ -345,12 +343,6 @@ class SchemaValidationTest(unittest.TestCase):
                 ),
             }
         ]
-        row["recommendations"] = [
-            {
-                "mode": FINDING_RECOMMENDATION_MODES["decayed_latex_command"],
-                "message": row["findings"][0]["message"],
-            }
-        ]
 
         validate_audit_row(row, default_scan=True)
 
@@ -362,18 +354,26 @@ class SchemaValidationTest(unittest.TestCase):
         self.assertEqual(audit_schema["$defs"]["finding"]["properties"]["code"]["enum"], expected)
         self.assertEqual(model_schema["$defs"]["finding"]["properties"]["code"]["enum"], expected)
 
-    def test_remediation_plan_schema_modes_match_finding_recommendations(self):
-        schema = json.loads(
-            (REPO_ROOT / "shared" / "schemas" / "remediation-plan.schema.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        expected = sorted(set(FINDING_RECOMMENDATION_MODES.values()))
-
-        self.assertEqual(sorted(schema["properties"]["mode"]["enum"]), expected)
+    def test_audit_row_schema_omits_recommendations_and_plan_references(self):
+        text = AUDIT_ROW_SCHEMA_PATH.read_text(encoding="utf-8")
+        schema = json.loads(text)
+        self.assertNotIn("recommendations", schema["required"])
+        self.assertNotIn("recommendations", schema["properties"])
+        self.assertNotIn("recommendation", schema["$defs"])
+        self.assertNotIn("remediation-plan.schema.json", text)
 
     def test_valid_run_manifest_passes(self):
         validate_run_manifest(deepcopy(VALID_MANIFEST))
+
+    def test_run_manifest_rejects_legacy_remediation_plan_output(self):
+        manifest = deepcopy(VALID_MANIFEST)
+        manifest["outputs"]["remediation_plan"] = "plan.json"
+        with self.assertRaisesRegex(ValidationError, "unsupported keys: remediation_plan"):
+            validate_run_manifest(manifest)
+
+    def test_run_manifest_schema_omits_remediation_plan_output(self):
+        schema = json.loads(RUN_MANIFEST_SCHEMA_PATH.read_text(encoding="utf-8"))
+        self.assertNotIn("remediation_plan", schema["$defs"]["outputs"]["properties"])
 
     def test_legacy_run_manifest_versions_fail(self):
         for version in ("1.0.0", "2.0.0", "3.0.0"):

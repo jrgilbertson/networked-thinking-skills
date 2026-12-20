@@ -93,21 +93,16 @@ with `atomic-note-audit`; install both skills to use it. Obsidian-to-Anki syncs
 only notes that carry a card block, so this atomic-note scan already covers
 everything that can reach a card.
 
-## Approve LaTeX Repairs Before Execute
+## Approve LaTeX Repairs Before Writing
 
-`shared/scripts/remediate_notes.py --execute` is the only path that writes a
-decayed-LaTeX repair into a note. `edit` is deliberately not one of
-`DESTRUCTIVE_OPERATIONS`, so it does not need `--destructive-allowed` and
-passes dry-run validation unapproved; the code's only approval check is
-`validate_executable_plan`, which refuses any operation lacking
-`approved: true` immediately before `--execute` runs it.
+Show the owner each note path, damaged command, exact replacement, and
+occurrence count. Set `approved: true` only after the owner explicitly
+approves that repair. Never approve a repair on the owner's behalf.
 
-Set `approved: true` only from an owner-approved plan. Before setting it on
-any `edit` operation, present the owner a batch preview naming each note
-path, the decayed command being repaired, and the occurrence count. Obtain
-the owner's explicit approval before setting `approved: true`. Never
-self-approve an `edit` operation on the owner's behalf; the owner, not the
-agent, decides whether a repair is written to the vault.
+Use the **Repair script** instructions in `atomic-note-audit`. Its
+`scripts/remediate_notes.py --spec repairs.json --vault "My Vault"` command
+writes immediately. `validate_repairs` checks every entry before the first
+note read. Recheck the source against the preview before running the command.
 
 ## Improve In Place
 
@@ -232,7 +227,7 @@ Recommend a better home by default. Do not move the note automatically.
 
 ## Delete Notes
 
-Delete only from an approved remediation plan or explicit per-note approval.
+Get explicit approval for each note before deleting it.
 Before approval, report the target path, Anki status, backlinks, intended CLI
 delete command, link cleanup plan, and whether deletion is permanent. Deleting
 without the CLI `permanent` flag uses the vault's configured Obsidian

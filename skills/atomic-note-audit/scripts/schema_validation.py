@@ -6,7 +6,7 @@ from pathlib import PurePosixPath
 import re
 from typing import Any
 
-from finding_codes import ALLOWED_FINDING_CODES, FINDING_RECOMMENDATION_MODES
+from finding_codes import ALLOWED_FINDING_CODES
 
 
 class ValidationError(Exception):
@@ -26,7 +26,6 @@ VALIDATION_STATUSES = {"passed", "failed", "not_run"}
 OUTPUT_KEYS = {
     "audit_rows",
     "model_judgments",
-    "remediation_plan",
     "manifest",
     "inventory",
     "evidence",
@@ -40,7 +39,6 @@ DIMENSION_KEYS = (
     "connections",
     "metadata_card_safety",
 )
-RECOMMENDATION_MODES = set(FINDING_RECOMMENDATION_MODES.values())
 
 INVENTORY_REQUIRED = {
     "artifact_type",
@@ -69,7 +67,6 @@ AUDIT_ROW_REQUIRED = {
     "pending_model",
     "dimensions",
     "findings",
-    "recommendations",
     "model_judgment",
     "cache_status",
     "factual_risk",
@@ -164,23 +161,6 @@ def _validate_findings(findings: Any) -> None:
         _reject_extra_keys(finding, {"code", "message"}, f"findings[{index}]")
         _validate_finding_code(finding["code"], f"findings[{index}].code")
         _validate_non_empty_string(finding["message"], f"findings[{index}].message")
-
-
-def _validate_recommendations(recommendations: Any) -> None:
-    if not isinstance(recommendations, list):
-        raise ValidationError("recommendations must be an array")
-    for index, recommendation in enumerate(recommendations):
-        if not isinstance(recommendation, dict):
-            raise ValidationError(f"recommendations[{index}] must be an object")
-        _require_keys(recommendation, {"mode", "message"})
-        _reject_extra_keys(
-            recommendation,
-            {"mode", "message"},
-            f"recommendations[{index}]",
-        )
-        if recommendation["mode"] not in RECOMMENDATION_MODES:
-            raise ValidationError(f"Invalid recommendations[{index}].mode: {recommendation['mode']}")
-        _validate_non_empty_string(recommendation["message"], f"recommendations[{index}].message")
 
 
 def _is_score(value: Any) -> bool:
@@ -312,7 +292,6 @@ def validate_audit_row(row: dict[str, Any], *, default_scan: bool) -> None:
         _validate_non_empty_string(row["factual_risk_reason"], "factual_risk_reason")
 
     _validate_findings(row["findings"])
-    _validate_recommendations(row["recommendations"])
     _validate_integrity_checks(row["integrity_checks"])
 
     if state != "reviewed":

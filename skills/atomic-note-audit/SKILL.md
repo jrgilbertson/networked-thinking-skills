@@ -57,20 +57,18 @@ consolidation or deletion; keep ambiguous decisions held.
 
 ## Remediation
 
-1. **Plan before mutation.** Read `references/remediation-context.md`, including
-   **Source Evidence for Authoring and Review** before proposing an improvement.
-   Generate or consume an explicit remediation plan, or prepare an explicit
-   per-note destructive dry run for a single user-directed operation. Audit
-   findings alone do not authorize writes.
-2. **Validate the dry run.** Run `scripts/remediate_notes.py --plan <plan.json>
-   --manifest <manifest.json>`. Add `--destructive-allowed` to let `split`,
-   `delete`, `rename`, or `move` pass validation without writing anything.
-   Before approval, report each destructive target's path, Anki status,
-   backlinks, intended Obsidian CLI command, link cleanup plan, and permanence.
-   Before deletion, verify the running vault's `trashOption`; omitting the CLI
-   `permanent` flag follows that setting.
-3. **Resolve learner decisions.** Require approval before destructive
-   operations. Stop for an Anki-specific decision when a note has Anki markers
+1. **Preview the changes.** Read **Source Evidence for Authoring and Review**
+   in `references/remediation-context.md` before proposing improvements. Show
+   the owner the exact edits and affected paths. Audit findings alone do not
+   authorize writes.
+2. **Check destructive changes per note.** Before a split, deletion, rename,
+   or move, preview the target path, Anki status, backlinks, intended Obsidian
+   CLI command, link cleanup, and whether deletion is permanent. Check the
+   running vault's `trashOption` before requesting deletion approval. Omitting
+   the CLI `permanent` flag follows that setting. Permanent deletion requires
+   separate approval.
+3. **Resolve learner decisions.** Get the owner's explicit approval for
+   each change. Stop for an Anki-specific decision when a note has Anki markers
    or Obsidian-to-Anki identifiers. For `anki_yagni`, ask whether the card is
    worth memorizing for this learner, reusing an applicable decision already
    given for this scope. Medical students, professors, and other
@@ -82,9 +80,11 @@ consolidation or deletion; keep ambiguous decisions held.
    factual-risk decisions.
    Chat history and checkpoint summaries are not sufficient.
 4. **Apply approved operations through Obsidian.** Require official Obsidian
-   skills and preflight, including a verified CLI binary. For decayed-LaTeX
-   edits, follow **Repair script** below. Prefer
-   `python3 scripts/obsidian_cli.py` for app-context commands; its resolver uses
+   skills and preflight, including a verified CLI binary. Reread the note
+   immediately before writing. If the source or affected links differ from
+   the preview, stop and get approval for the revised change.
+   For decayed LaTeX, follow **Repair script** below. For other changes,
+   use `python3 scripts/obsidian_cli.py`. Its resolver uses
    the registered `obsidian` command, rejects the macOS GUI executable, and
    checks the CLI fallback. If a sandbox prevents attachment to the running
    app, rerun in an approved unsandboxed context. Never substitute raw
@@ -92,23 +92,46 @@ consolidation or deletion; keep ambiguous decisions held.
    Obsidian-to-Anki ID, follow the remediation context's `DELETE`, scan, verify,
    then delete sequence. Warn before scanning that plugin state files may
    change.
-5. **Verify and report the result.** Follow the remediation context's path,
-   link, content, and Anki verification for each operation. Preserve timestamped
+5. **Verify and report the result.** Read back each change and check paths,
+   links, content, and Anki as the remediation context directs. Preserve timestamped
    reports, Bases, JSONL files, and manifests as historical artifacts unless
    the user requests a correction. Keep mechanical wikilink changes that an
    approved Obsidian-aware rename makes inside those reports.
 
 ## Repair script
 
-`scripts/remediate_notes.py` writes only when called with
-`--execute --vault "<Vault Name>"`.
-Use `--obsidian-binary` when the default `obsidian` resolves to the GUI app rather
-than the CLI. Only `edit` is executable, and each operation must already carry
-`approved: true` under the remediation context's approval gate. Decayed-LaTeX
-repairs are non-destructive `edit` operations but still need the owner's
-explicit approval before execution.
+Use this command only for decayed LaTeX. **It writes immediately.** Preview
+each path, match, replacement, and count. Set `approved` to `true` only after
+the owner explicitly approves that repair. Save `repairs.json` in a private
+working directory as an array. Include each of these five keys exactly once per repair.
 
-The script reports `operation_count=` and, on execution,
-`dispatched_note_count=`. A halted batch also prints `dispatched_note=<path>`
-for every note it sent a write for. Inspect the manifest's
-`dispatched_note_paths` to identify notes that need inspection or rollback.
+```json
+[
+  {
+    "note_path": "Atomic Notes/Product.md",
+    "approved": true,
+    "find": "2\times7",
+    "replace": "2\\times7",
+    "expected_occurrences": 1
+  }
+]
+```
+
+Use a vault-relative `.md` path and a positive integer count. Include enough
+context to match only the intended formula. Here JSON decodes `\t` to a tab
+in the match and `\\` to a literal backslash in the replacement.
+
+```bash
+python3 scripts/remediate_notes.py --spec repairs.json --vault "My Vault"
+```
+
+Add `--obsidian-binary <bin>` to select a verified CLI. The script validates
+the whole array, checks each count just before writing through Obsidian with
+base64, then reads back the note to verify the exact repair. The write stops
+if the note changed after the check.
+
+Success prints `operation_count=` and `dispatched_note_count=` on stdout.
+On failure or interruption, earlier writes remain. Capture stderr separately
+for `dispatched_note=<path>` and `dispatched_note_count=` (stdout if stderr
+fails). Inspect every listed note before retrying. The last write may have
+landed even if verification failed.

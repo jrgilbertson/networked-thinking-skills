@@ -45,7 +45,6 @@ ARTIFACT_SPECS: dict[str, SkillArtifactSpec] = {
             "audit-inventory.schema.json",
             "config.schema.json",
             "model-judgment.schema.json",
-            "remediation-plan.schema.json",
             "run-manifest.schema.json",
         ),
         scripts=(

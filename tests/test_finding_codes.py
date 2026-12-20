@@ -1,15 +1,33 @@
+from dataclasses import fields, replace
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
-from shared.scripts.finding_codes import FINDING_MESSAGES
+from shared.scripts import finding_codes, model_contract
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class FindingCodeContractTest(unittest.TestCase):
+    def test_finding_specs_only_define_loss_and_message(self):
+        names = {field.name for field in fields(finding_codes.FindingCodeSpec)}
+        self.assertEqual(names, {"loss", "message"})
+        self.assertFalse(hasattr(finding_codes, "FINDING_RECOMMENDATION_MODES"))
+
+    def test_finding_loss_and_message_each_invalidate_the_contract_digest(self):
+        digest = model_contract.compute_contract_digest()
+        specs = finding_codes.FINDING_CODE_SPECS
+        spec = specs["missing_parent"]
+        for change in ({"loss": spec.loss + 1}, {"message": spec.message + " Check the link."}):
+            changed = {**specs, "missing_parent": replace(spec, **change)}
+            with self.subTest(change=change), patch.object(
+                model_contract, "FINDING_CODE_SPECS", changed
+            ):
+                self.assertNotEqual(model_contract.compute_contract_digest(), digest)
+
     def test_title_body_mismatch_covers_both_naming_pairs(self):
-        message = FINDING_MESSAGES["title_body_mismatch"]
+        message = finding_codes.FINDING_MESSAGES["title_body_mismatch"]
 
         self.assertIn("timestamp-stripped filename", message)
         self.assertIn("applicable Definition source", message)
@@ -21,7 +39,7 @@ class FindingCodeContractTest(unittest.TestCase):
         self.assertIn("concept if it differs from the Definition", message)
 
     def test_dae_sentence_case_mentions_visible_letter_and_wikilink_alias(self):
-        message = FINDING_MESSAGES["dae_sentence_case"]
+        message = finding_codes.FINDING_MESSAGES["dae_sentence_case"]
 
         self.assertIn("Capitalize the first visible letter", message)
         self.assertIn("wikilink alias", message)
@@ -31,7 +49,7 @@ class FindingCodeContractTest(unittest.TestCase):
         self.assertIn("inline code", message)
 
     def test_decayed_latex_command_message_is_generic(self):
-        message = FINDING_MESSAGES["decayed_latex_command"]
+        message = finding_codes.FINDING_MESSAGES["decayed_latex_command"]
 
         self.assertIn("control character", message)
         self.assertIn("LaTeX command", message)

@@ -68,6 +68,6 @@ learners may need cards that look unnecessary outside their domain.
 - Read the recommendation first, then the P0-P3 action buckets.
 - Use quality scores only for reviewed notes; exact checks can independently raise action priority.
 - Use dimension scores as diagnostics for what kind of edit is needed.
-- Use findings and recommendations to choose a remediation mode.
+- Preview the proposed changes and get the owner's approval before editing.
 - Use the Markdown audit report as the durable review record for model-led audits;
   JSONL rows and manifests remain optional temporary supporting evidence.

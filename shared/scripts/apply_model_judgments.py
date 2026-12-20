@@ -12,7 +12,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from shared.scripts.audit_inventory import _utc_now, content_hash, source_path
-from shared.scripts.finding_codes import FINDING_MESSAGES, FINDING_RECOMMENDATION_MODES
+from shared.scripts.finding_codes import FINDING_MESSAGES
 from shared.scripts.model_contract import inventory_cache_key, validate_model_judgment
 from shared.scripts.obsidian_adapter import ObsidianTransportError
 from shared.scripts.schema_validation import (
@@ -95,16 +95,6 @@ def _canonical_findings(findings: Iterable[dict[str, str]]) -> list[dict[str, st
     finding_list = list(findings)
     canonical_codes = canonicalize_findings(finding_list)
     return [finding for finding in finding_list if finding["code"] in canonical_codes]
-
-
-def _recommendations_for_findings(findings: Iterable[dict[str, str]]) -> list[dict[str, str]]:
-    return [
-        {
-            "mode": FINDING_RECOMMENDATION_MODES[finding["code"]],
-            "message": finding["message"],
-        }
-        for finding in findings
-    ]
 
 
 def _apply_dimension_adjustments(
@@ -278,7 +268,6 @@ def compose_inventory(
             clean=compute_clean(score, pending_model=False, fact_check_required=factual) if reviewed else False,
             pending_model=not reviewed,
             findings=findings,
-            recommendations=_recommendations_for_findings(findings),
             model_judgment=deepcopy(judgment) if reviewed else None,
             cache_status=("hit" if judgment["run_id"] != item["run_id"] else "miss") if reviewed else "none",
             factual_risk=factual,
