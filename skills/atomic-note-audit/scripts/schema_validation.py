@@ -164,6 +164,13 @@ def _is_score(value: Any) -> bool:
     return type(value) is int and 0 <= value <= 100
 
 
+def is_vault_relative_path(path: str) -> bool:
+    return (
+        all(part not in {"", ".", ".."} for part in path.split("/"))
+        and not any(c in "\\:" or ord(c) < 32 or ord(c) == 127 for c in path)
+    )
+
+
 def _safe_note_path(value: Any) -> None:
     if not isinstance(value, str) or not value or "\\" in value:
         raise ValidationError("note_path must be a relative Markdown path")

@@ -30,7 +30,7 @@ from markdown_parse import (
     extract_wikilinks,
 )
 from model_contract import compute_contract_digest
-from schema_validation import ValidationError, validate_inventory_row
+from schema_validation import ValidationError, is_vault_relative_path, validate_inventory_row
 from verify_anki_notes import ANKI_ID_RE, AnkiConnectClient, _visible_field_text
 
 DEFAULT_ATOMIC_NOTES_FOLDER = "Atomic Notes"
@@ -47,10 +47,7 @@ def _to_iso_utc(value: datetime) -> str:
 
 def _validate_folders(*folders: str | None) -> None:
     for folder in folders:
-        if folder is None:
-            continue
-        if (any(part in {"", ".", ".."} for part in folder.split("/"))
-                or any(c in "\\:" or ord(c) < 32 or ord(c) == 127 for c in folder)):
+        if folder is not None and not is_vault_relative_path(folder):
             raise ValidationError(f"expected a vault-relative folder: {folder!r}")
 
 
@@ -187,7 +184,7 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
         atomic = _inventory_folder(vault, atomic_notes_folder, DEFAULT_ATOMIC_NOTES_FOLDER, scan=note_paths is None)
         structure = _inventory_folder(vault, structure_notes_folder, DEFAULT_STRUCTURE_NOTES_FOLDER, scan=parent_targets is None)
         if note_paths is None:
-            note_paths = sorted(p.relative_to(vault).as_posix() for p in atomic.rglob("*.md"))
+            note_paths = [p.relative_to(vault).as_posix() for p in atomic.rglob("*.md")]
         if parent_targets is None:
             parent_targets = _load_structure_targets(vault, structure)
         if link_resolver is None:
@@ -196,10 +193,11 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
         raise ValidationError("app-context inventory requires selected paths, parent targets and a link resolver; no filesystem fallback")
     if len(note_paths) != len(set(note_paths)):
         raise ValidationError("duplicate selected inventory note_path")
-    mode = "selected:" + content_hash(json.dumps(sorted(note_paths)))
+    note_paths = sorted(note_paths)
+    mode = "selected:" + content_hash(json.dumps(note_paths))
     digest = compute_contract_digest()
     rows = []
-    for note_path in sorted(note_paths):
+    for note_path in note_paths:
         if content_reader is None:
             path = source_path(vault, note_path)
             text = path.read_text(encoding="utf-8")

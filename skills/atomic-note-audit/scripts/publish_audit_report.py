@@ -23,6 +23,7 @@ from obsidian_adapter import (
     ObsidianTransportError,
     decode_eval_base64_output,
 )
+from schema_validation import is_vault_relative_path
 
 DEFAULT_AUDIT_OUTPUT_FOLDER = "Reviews/Atomic Note Audits"
 
@@ -36,14 +37,6 @@ def report_basename(timestamp: str | None = None) -> str:
     except ValueError as exc:
         raise ReviewError("Report timestamp is not a valid local date and minute") from exc
     return f"{captured} Atomic note audit.md"
-
-
-def _relative_path(path: str) -> bool:
-    return (
-        bool(path) and not path.startswith("/") and "\\" not in path and ":" not in path
-        and not any(ord(c) < 32 or ord(c) == 127 for c in path)
-        and all(part not in {"", ".", ".."} for part in path.split("/"))
-    )
 
 
 def build_publish_code(payload_path: Path) -> str:
@@ -103,10 +96,10 @@ def publish_report(adapter: ObsidianAdapter, *, vault: str, draft: str, timestam
     report = parse_report(draft)
     if not isinstance(vault, str) or not vault.strip():
         raise ReviewError("An explicit Obsidian vault is required")
-    if output_folder is not None and not _relative_path(output_folder):
+    if output_folder is not None and not is_vault_relative_path(output_folder):
         raise ReviewError("Expected a vault-relative output folder")
     if report_path is not None:
-        if not _relative_path(report_path) or not report_path.endswith(".md") or expected_text is None:
+        if not is_vault_relative_path(report_path) or not report_path.endswith(".md") or expected_text is None:
             raise ReviewError("Selected report updates require a relative Markdown path and current snapshot")
         if timestamp is not None:
             raise ReviewError("A refresh keeps the selected report's timestamp and path")
@@ -132,7 +125,7 @@ def publish_report(adapter: ObsidianAdapter, *, vault: str, draft: str, timestam
     try:
         receipt = json.loads(decode_eval_base64_output(result.stdout))
         if (not isinstance(receipt, dict) or set(receipt) != {"path", "links_verified", "retired_targets_verified"}
-                or not isinstance(receipt["path"], str) or not _relative_path(receipt["path"])
+                or not isinstance(receipt["path"], str) or not is_vault_relative_path(receipt["path"])
                 or type(receipt["links_verified"]) is not int or receipt["links_verified"] != len(payload["targets"])
                 or type(receipt["retired_targets_verified"]) is not int
                 or receipt["retired_targets_verified"] != len(payload["retiredTargets"])
