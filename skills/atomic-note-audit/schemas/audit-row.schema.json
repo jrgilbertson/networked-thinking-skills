@@ -22,7 +22,6 @@
     "factual_risk",
     "fact_check_required",
     "contract_digest",
-    "config_snapshot",
     "review_status",
     "integrity_checks"
   ],
@@ -126,9 +125,6 @@
     },
     "fact_check_required": {
       "type": "boolean"
-    },
-    "config_snapshot": {
-      "$ref": "config.schema.json"
     },
     "contract_digest": {
       "type": "string",

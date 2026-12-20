@@ -8,7 +8,6 @@
     "run_id",
     "started_at",
     "ended_at",
-    "config_snapshot",
     "total_notes",
     "row_status_counts",
     "priority_counts",
@@ -32,9 +31,6 @@
     "ended_at": {
       "type": "string",
       "format": "date-time"
-    },
-    "config_snapshot": {
-      "$ref": "config.schema.json"
     },
     "total_notes": {
       "type": "integer",

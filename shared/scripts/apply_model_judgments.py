@@ -285,7 +285,6 @@ def compose_inventory(
         run_id=inventory[0]["run_id"] if inventory else "empty",
         started_at=now,
         ended_at=now,
-        config_snapshot=inventory[0]["config_snapshot"] if inventory else {},
         total_notes=len(rows),
         row_status_counts=_count_row_field(rows, "row_status", ROW_STATUS_COUNT_KEYS),
         priority_counts=_count_priority_field(rows),

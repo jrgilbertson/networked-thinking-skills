@@ -32,10 +32,10 @@ for path in re.findall(r'Use this exact `note_path`: `([^`]+)`',prompt):
  print(json.dumps(dict(note_path=path,dimension_adjustments={},findings=[],factual_risk=False,factual_risk_reason=None,fact_check_required=False,evidence=[])))
 ''')
             environment = dict(os.environ, PYTHONPATH='', PYTHONDONTWRITEBYTECODE='1')
-            def run(script, *args):
+            def run(script, *args, expected_status=0):
                 result = subprocess.run([sys.executable, str(skill / 'scripts' / script), *map(str, args)], cwd=temp,
                     env=environment, capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.returncode, expected_status, result.stderr)
                 return result
             run('audit_inventory.py', '--vault', vault, '--run-id', 'synthetic-installed', '--evidence-dir', evidence)
             captured = [json.loads(line) for line in (evidence / 'inventory.jsonl').read_text().splitlines()]
@@ -75,6 +75,9 @@ for path in re.findall(r'Use this exact `note_path`: `([^`]+)`',prompt):
             report = temp / 'draft.md'
             run('generate_report.py', '--jsonl', evidence / 'results.jsonl', '--manifest', evidence / 'manifest.json', '--output', report)
             manifest = json.loads((evidence / 'manifest.json').read_text())
+            rows = [json.loads(line) for line in (evidence / 'results.jsonl').read_text().splitlines()]
+            for artifact in [*captured, *rows, manifest]:
+                self.assertNotIn('config_snapshot', artifact)
             self.assertEqual(manifest['model_coverage']['reviewed'], 13)
             self.assertLess(report.read_text().index('## Recommendation'), report.read_text().index('## Coverage'))
             self.assertFalse(evidence.resolve().is_relative_to(vault.resolve()))
@@ -100,7 +103,6 @@ for path in re.findall(r'Use this exact `note_path`: `([^`]+)`',prompt):
             if shutil.which('node'):
                 from tests.test_audit_report_publication import NODE_APP
                 state = temp/'simulated-app.json'
-                state.write_text(json.dumps(before))
                 binary = temp/'simulated-obsidian'
                 binary.write_text(f'''#!{sys.executable}
 import json,subprocess,sys
@@ -115,14 +117,29 @@ print(value.get('stderr',''),file=sys.stderr)
 sys.exit(0 if value['ok'] else 1)
 ''')
                 binary.chmod(0o755)
-                receipt = run('publish_audit_report.py', '--vault', 'Simulated app only', '--draft', report,
-                    '--timestamp', '203001020304', '--obsidian-binary', binary)
-                path = json.loads(receipt.stdout)['path']
-                self.assertEqual(path, 'Reviews/Atomic Note Audits/203001020304 Atomic note audit.md')
-                run('publish_audit_report.py', '--vault', 'Simulated app only', '--draft', resumed,
-                    '--report-path', path, '--expected-snapshot', snapshot, '--obsidian-binary', binary)
-                stored = json.loads(state.read_text())
-                self.assertEqual(stored[path], resumed.read_text())
-                self.assertEqual({p:v for p,v in stored.items() if p != path}, before)
-                self.assertEqual(set(stored)-set(before), {path})
+                publish = ['publish_audit_report.py', '--vault', 'Simulated app only', '--obsidian-binary', binary]
+                for folder, flags in [('Reviews/Atomic Note Audits', []), ('Reviews/Audits', ['--output-folder', 'Reviews/Audits'])]:
+                    with self.subTest(folder=folder):
+                        state.write_text(json.dumps(before))
+                        receipt = run(*publish, '--draft', report, '--timestamp', '203001020304', *flags)
+                        path = json.loads(receipt.stdout)['path']
+                        self.assertEqual(path, f'{folder}/203001020304 Atomic note audit.md')
+                        refresh = [*publish, '--draft', resumed, '--report-path', path, '--expected-snapshot', snapshot]
+                        if flags:
+                            rejected = run(*refresh, expected_status=1)
+                            self.assertIn('unexpected report destination', rejected.stderr)
+                            self.assertEqual(json.loads(state.read_text()), {**before, path: first})
+                        run(*refresh, *flags)
+                        self.assertEqual(json.loads(state.read_text()), {**before, path: resumed.read_text()})
             self.assertEqual({p.relative_to(vault).as_posix():p.read_text() for p in vault.rglob('*.md')}, before)
+
+            (vault / 'Library/Ideas').mkdir(parents=True)
+            (vault / 'Library/Maps').mkdir()
+            (vault / 'Library/Ideas/Concept.md').write_text('# Concept')
+            (vault / 'Library/Maps/Index.md').write_text('[[Concept]]')
+            run('audit_inventory.py', '--vault', vault, '--run-id', 'custom', '--evidence-dir', evidence,
+                '--atomic-notes-folder', 'Library/Ideas', '--structure-notes-folder', 'Library/Maps')
+            custom = json.loads((evidence / 'inventory.jsonl').read_text())
+            self.assertEqual(custom['note_path'], 'Library/Ideas/Concept.md')
+            parent = next(check for check in custom['integrity_checks'] if check['code'] == 'parent_link')
+            self.assertEqual(parent['status'], 'passed')

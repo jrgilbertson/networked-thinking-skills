@@ -51,7 +51,9 @@ Use atomic-note-audit to audit the quality of my atomic notes.
 Use atomic-note to turn this highlight into an atomic note.
 ```
 
-To continue later, ask the agent to process selected item numbers in the audit report. Its visible recommendations and action history are durable; temporary working files can be rebuilt. Reports use `<YYYYMMDDHHMM> Atomic note audit.md` directly in the configured audit output folder.
+By default, the audit looks for notes in `Atomic Notes`, checks parent links in `Structure Notes`, and publishes reports in `Reviews/Atomic Note Audits`. If you use other folders, list their vault-relative paths in a guide at the vault root, such as `AGENTS.md` or `CLAUDE.md`. The agent passes those paths to the [audit commands](docs/audit-workflow.md#folder-locations), including the report folder on refresh.
+
+To continue later, ask the agent to process selected item numbers in the audit report. Its visible recommendations and action history are durable; temporary working files can be rebuilt. Reports use `<YYYYMMDDHHMM> Atomic note audit.md` directly in the report folder.
 
 Run a read-only audit first. Preview each change and get the owner's approval before editing, splitting, relinking, moving, renaming, or deleting notes. Verify the result in Obsidian. The deeper guides cover the [audit workflow](docs/audit-workflow.md), the [remediation runbook](docs/remediation.md), and the [scoring rubric](docs/rubric.md).
 

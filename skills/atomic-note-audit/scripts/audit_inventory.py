@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import sys
@@ -14,7 +15,6 @@ from typing import Any, Callable
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from config import DEFAULT_CONFIG, resolve_config
 from markdown_parse import (
     HTML_COMMENT_RE,
     TIMESTAMP_PREFIX_RE,
@@ -31,8 +31,11 @@ from markdown_parse import (
     extract_wikilinks,
 )
 from model_contract import compute_contract_digest
-from schema_validation import ValidationError, validate_inventory_row
+from schema_validation import ValidationError, is_vault_relative_path, validate_inventory_row
 from verify_anki_notes import ANKI_ID_RE, AnkiConnectClient, _visible_field_text
+
+DEFAULT_ATOMIC_NOTES_FOLDER = "Atomic Notes"
+DEFAULT_STRUCTURE_NOTES_FOLDER = "Structure Notes"
 
 
 def _utc_now() -> str:
@@ -43,12 +46,48 @@ def _to_iso_utc(value: datetime) -> str:
     return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def _load_structure_targets(structure_folder: Path) -> set[str]:
+def _validate_folders(*folders: str | None) -> None:
+    for folder in folders:
+        if folder is not None and not is_vault_relative_path(folder):
+            raise ValidationError(f"expected a vault-relative folder: {folder!r}")
+
+
+def _inventory_folder(vault: Path, override: str | None, default: str, *, scan: bool) -> Path | None:
+    folder = override if override is not None else default
+    path = vault / folder
+    try:
+        resolved = path.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ValidationError(f"cannot resolve inventory folder: {folder}") from exc
+    if not resolved.is_relative_to(vault):
+        raise ValidationError(f"folder must stay inside vault: {folder}")
+    if override is None:
+        try:
+            path.stat()
+        except FileNotFoundError:
+            return None
+    if (scan or override is None) and not path.is_dir():
+        raise ValidationError(f"expected an existing directory: {folder}")
+    return path
+
+
+def _markdown_paths(vault: Path, folder: Path | None) -> list[str]:
+    if folder is None:
+        return []
+
+    def fail_scan(error: OSError) -> None:
+        raise ValidationError(f"cannot scan {folder.relative_to(vault)}: {error}") from error
+
+    return [(Path(root) / name).relative_to(vault).as_posix()
+            for root, _, files in os.walk(folder, onerror=fail_scan)
+            for name in files if name.endswith(".md")]
+
+
+def _load_structure_targets(vault: Path, structure_folder: Path | None) -> set[str]:
     targets: set[str] = set()
-    if not structure_folder.exists():
-        return targets
-    for path in sorted(structure_folder.rglob("*.md")):
-        for target in extract_wikilinks(path.read_text(encoding="utf-8")):
+    for path in sorted(_markdown_paths(vault, structure_folder)):
+        source = source_path(vault, path)
+        for target in extract_wikilinks(source.read_text(encoding="utf-8")):
             normalized = _normalize_wikilink_target(target)
             if normalized:
                 targets.add(normalized)
@@ -64,12 +103,21 @@ def _normalize_wikilink_target(target: str) -> str:
     return PurePosixPath(target).name
 
 
-def source_path(vault: Path, note_path: str) -> Path:
+def _relative_note_path(note_path: str) -> PurePosixPath:
     relative = PurePosixPath(note_path)
     if relative.is_absolute() or ".." in relative.parts or "\\" in note_path or relative.suffix != ".md":
         raise ValidationError(f"note path must stay inside vault: {note_path}")
-    path = (vault.resolve() / str(relative)).resolve()
-    if not path.is_relative_to(vault.resolve()):
+    return relative
+
+
+def source_path(vault: Path, note_path: str) -> Path:
+    relative = _relative_note_path(note_path)
+    try:
+        vault = vault.resolve()
+        path = (vault / relative).resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ValidationError(f"cannot resolve note path: {note_path}") from exc
+    if not path.is_relative_to(vault):
         raise ValidationError(f"note path must stay inside vault: {note_path}")
     return path
 
@@ -148,24 +196,34 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
                     anki_client: Any = None, content_reader: Callable[[str], str] | None = None,
                     parent_targets: set[str] | None = None,
                     link_resolver: Callable[[str, str], bool | None] | None = None,
-                    config: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    vault = vault_root.resolve()
-    if content_reader is not None and (note_paths is None or parent_targets is None or link_resolver is None):
+                    atomic_notes_folder: str | None = None,
+                    structure_notes_folder: str | None = None) -> list[dict[str, Any]]:
+    _validate_folders(atomic_notes_folder, structure_notes_folder)
+    if content_reader is None:
+        vault = vault_root.resolve()
+        atomic = _inventory_folder(vault, atomic_notes_folder, DEFAULT_ATOMIC_NOTES_FOLDER, scan=note_paths is None)
+        structure = _inventory_folder(vault, structure_notes_folder, DEFAULT_STRUCTURE_NOTES_FOLDER, scan=parent_targets is None)
+        if note_paths is None:
+            note_paths = _markdown_paths(vault, atomic)
+        if parent_targets is None:
+            parent_targets = _load_structure_targets(vault, structure)
+        if link_resolver is None:
+            link_resolver = _file_link_resolver(vault)
+    elif note_paths is None or parent_targets is None or link_resolver is None:
         raise ValidationError("app-context inventory requires selected paths, parent targets and a link resolver; no filesystem fallback")
-    config = dict(config or (DEFAULT_CONFIG if content_reader else resolve_config(vault)))
-    if note_paths is None:
-        note_paths = sorted(p.relative_to(vault).as_posix() for p in (vault / str(config["atomic_notes_folder"])).rglob("*.md"))
     if len(note_paths) != len(set(note_paths)):
         raise ValidationError("duplicate selected inventory note_path")
-    if parent_targets is None:
-        parent_targets = _load_structure_targets(vault / str(config["structure_notes_folder"]))
-    resolver = link_resolver or _file_link_resolver(vault)
-    mode = "selected:" + content_hash(json.dumps(sorted(note_paths)))
+    note_paths = sorted(note_paths)
+    mode = "selected:" + content_hash(json.dumps(note_paths))
     digest = compute_contract_digest()
     rows = []
-    for note_path in sorted(note_paths):
-        path = source_path(vault, note_path)
-        text = content_reader(note_path) if content_reader else path.read_text(encoding="utf-8")
+    for note_path in note_paths:
+        if content_reader is None:
+            path = source_path(vault, note_path)
+            text = path.read_text(encoding="utf-8")
+        else:
+            path = _relative_note_path(note_path)
+            text = content_reader(note_path)
         checks = []
         frontmatter, _ = extract_frontmatter(text)
         checks.append(_check("frontmatter", "metadata", "Required frontmatter is present." if frontmatter is not None else "Add the required frontmatter.", status="passed" if frontmatter is not None else "failed"))
@@ -182,7 +240,7 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
         if not links:
             checks.append(_check("link_targets", "links", "No wikilink targets to resolve."))
         for target in links:
-            resolved = resolver(target, note_path)
+            resolved = link_resolver(target, note_path)
             if resolved is None:
                 checks.append(_check("link_fragment_unchecked", "links", f"Target file exists; fragment not checked: {target}", status="not_checked"))
             else:
@@ -198,7 +256,6 @@ def inventory_vault(vault_root: Path, *, run_id: str, note_paths: list[str] | No
             modified_time=_utc_now(),
             contract_digest=digest,
             audit_mode=mode,
-            config_snapshot=config,
             integrity_checks=checks,
         )
         rows.append(row)
@@ -315,12 +372,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--evidence-dir", type=Path, required=True)
     parser.add_argument("--note-path", action="append", dest="note_paths")
+    parser.add_argument("--atomic-notes-folder", help=f"Vault-relative folder (default: {DEFAULT_ATOMIC_NOTES_FOLDER})")
+    parser.add_argument("--structure-notes-folder", help=f"Vault-relative folder (default: {DEFAULT_STRUCTURE_NOTES_FOLDER})")
     parser.add_argument("--allow-vault-evidence", action="store_true")
     parser.add_argument("--check-anki", action="store_true", help="Read-only notesInfo/cardsInfo checks; no sync or mutations.")
     args = parser.parse_args(argv)
     try:
+        _validate_folders(args.atomic_notes_folder, args.structure_notes_folder)
         destination = evidence_directory(args.vault, args.evidence_dir, allow_vault=args.allow_vault_evidence)
         rows = inventory_vault(args.vault, run_id=args.run_id, note_paths=args.note_paths,
+                               atomic_notes_folder=args.atomic_notes_folder, structure_notes_folder=args.structure_notes_folder,
                                anki_client=AnkiConnectClient() if args.check_anki else None)
         destination.mkdir(parents=True, exist_ok=True)
         path = destination / "inventory.jsonl"

@@ -1,11 +1,19 @@
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+import io
+import json
+import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from shared.scripts.audit_inventory import inventory_vault, evidence_directory
+from shared.scripts.audit_inventory import evidence_directory, inventory_vault, main
 from shared.scripts.model_contract import compute_contract_digest
+from shared.scripts.obsidian_adapter import ObsidianAdapter, ObsidianTransportError
 from shared.scripts.schema_validation import ValidationError, validate_inventory_row
+from tests.test_audit_report_publication import AppAdapter
 
 
 class FakeAnki:
@@ -25,6 +33,150 @@ class AuditInventoryTest(unittest.TestCase):
         p = root / 'Atomic Notes' / name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(content)
+
+    def run_cli(self, root, *args):
+        evidence = root.parent / 'evidence'
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as errors:
+            status = main(['--vault', str(root), '--run-id', 'synthetic', '--evidence-dir', str(evidence), *args])
+        return status, errors.getvalue()
+
+    def assert_invalid_inventory(self, root, *, selected=False, **folders):
+        paths = ['First.md'] if selected else None
+        with self.assertRaises(ValidationError):
+            inventory_vault(root, run_id='synthetic', note_paths=paths, **folders)
+        args = ['--note-path', paths[0]] if selected else []
+        for name, value in folders.items():
+            args.extend(['--' + name.replace('_', '-'), value])
+        status, errors = self.run_cli(root, *args)
+        self.assertEqual(status, 1)
+        self.assertTrue(errors.strip())
+        self.assertNotIn('Traceback', errors)
+
+    def test_default_and_custom_folders_ignore_legacy_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            self.make_note(root, 'First.md', '# First')
+            for folder in ('Structure Notes', 'Library/Ideas', 'Library/Maps', '.networked-thinking'):
+                (root / folder).mkdir(parents=True)
+            (root / 'Structure Notes/Index.md').write_text('[[First]]')
+            (root / 'Library/Ideas/Second.md').write_text('# Second')
+            (root / 'Library/Maps/Index.md').write_text('[[Second]]')
+            (root / '.networked-thinking/config.json').write_text(json.dumps({
+                'atomic_notes_folder': 'Archive', 'structure_notes_folder': 'Old maps',
+            }))
+            for atomic, structure, expected in (
+                (None, None, 'Atomic Notes/First.md'),
+                ('Library/Ideas', 'Library/Maps', 'Library/Ideas/Second.md'),
+            ):
+                with self.subTest(atomic=atomic):
+                    folders = dict(atomic_notes_folder=atomic, structure_notes_folder=structure) if atomic else {}
+                    rows = inventory_vault(root, run_id='synthetic', **folders)
+                    args = ['--atomic-notes-folder', atomic, '--structure-notes-folder', structure] if atomic else []
+                    status, errors = self.run_cli(root, *args)
+                    self.assertEqual(status, 0, errors)
+                    emitted = (root.parent / 'evidence/inventory.jsonl').read_text().splitlines()
+                    for result in (rows, [json.loads(line) for line in emitted]):
+                        self.assertEqual([row['note_path'] for row in result], [expected])
+                        self.assertNotIn('config_snapshot', result[0])
+                        parent = next(c for c in result[0]['integrity_checks'] if c['code'] == 'parent_link')
+                        self.assertEqual(parent['status'], 'passed')
+
+    def test_scanned_overrides_must_be_directories_even_if_named_like_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            root.mkdir()
+            (root / 'First.md').write_text('# First')
+            (root / 'File').touch()
+            (root / 'Loop').symlink_to('Loop', target_is_directory=True)
+            for name, default in (('atomic_notes_folder', 'Atomic Notes'), ('structure_notes_folder', 'Structure Notes')):
+                for folder in ('Missing', 'File', 'Loop', default):
+                    with self.subTest(name=name, folder=folder):
+                        self.assert_invalid_inventory(root, **{name: folder})
+                with self.subTest(default=default):
+                    (root / default).touch()
+                    self.assert_invalid_inventory(root)
+                    self.assert_invalid_inventory(root, selected=True)
+                    (root / default).unlink()
+
+    def test_unreadable_scan_folders_do_not_produce_partial_inventories(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = (Path(d) / 'vault').resolve()
+            self.make_note(root, 'First.md', '# First')
+            folder = root / 'Library'
+            nested = folder / 'Nested'
+            nested.mkdir(parents=True)
+            (nested / 'Index.md').write_text('[[First]]')
+            scandir = os.scandir
+
+            def guarded_scan(path):
+                if Path(path) == blocked:
+                    raise PermissionError('cannot list folder')
+                return scandir(path)
+
+            for flag in ('--atomic-notes-folder', '--structure-notes-folder'):
+                for blocked in (folder, nested):
+                    with self.subTest(flag=flag, blocked=blocked), patch('os.scandir', guarded_scan):
+                        status, errors = self.run_cli(root, flag, 'Library')
+                        self.assertEqual(status, 1)
+                        self.assertIn('cannot list folder', errors)
+                        self.assertFalse((root.parent / 'evidence/inventory.jsonl').exists())
+
+    def test_structure_note_symlink_loop_is_a_handled_cli_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            (root / 'Maps').mkdir(parents=True)
+            (root / 'Maps/Loop.md').symlink_to('Loop.md')
+            status, errors = self.run_cli(root, '--structure-notes-folder', 'Maps')
+            self.assertEqual(status, 1)
+            self.assertIn('Loop.md', errors)
+            self.assertNotIn('Traceback', errors)
+
+    def test_unsafe_folder_syntax_fails_before_path_resolution(self):
+        unsafe = ('', '/Absolute', 'A//B', 'A/', 'A/../B', 'A/./B', 'A\\B', 'A:B',
+                  'A\nB', 'A\rB', 'A\tB', 'A\x00B', 'A\x1fB', 'A\x7fB')
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            root.mkdir()
+            (root / 'First.md').write_text('# First')
+            with patch.object(Path, 'resolve', side_effect=AssertionError('resolved an unsafe path')):
+                for name in ('atomic_notes_folder', 'structure_notes_folder'):
+                    for folder in unsafe:
+                        for selected in (False, True):
+                            with self.subTest(name=name, folder=folder, selected=selected):
+                                self.assert_invalid_inventory(root, selected=selected, **{name: folder})
+
+    def test_folder_symlinks_must_stay_in_vault_even_with_explicit_note(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            root.mkdir()
+            (root / 'First.md').write_text('# First')
+            outside = root.parent / 'outside'
+            outside.mkdir()
+            (root / 'Escape').symlink_to(outside, target_is_directory=True)
+            for name in ('atomic_notes_folder', 'structure_notes_folder'):
+                for selected in (False, True):
+                    with self.subTest(name=name, selected=selected):
+                        self.assert_invalid_inventory(root, selected=selected, **{name: 'Escape'})
+
+    def test_unscanned_folder_overrides_need_not_exist(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            self.make_note(root, 'First.md', '# First')
+            rows = inventory_vault(
+                root, run_id='synthetic', note_paths=['Atomic Notes/First.md'], parent_targets={'First'},
+                atomic_notes_folder='Alternate', structure_notes_folder='Maps',
+            )
+            self.assertEqual([row['note_path'] for row in rows], ['Atomic Notes/First.md'])
+
+    def test_structure_note_symlink_cannot_read_outside_vault(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            self.make_note(root, 'First.md', '# First')
+            outside = root.parent / 'Index.md'
+            outside.write_text('[[First]]')
+            (root / 'Structure Notes').mkdir()
+            (root / 'Structure Notes/Index.md').symlink_to(outside)
+            self.assert_invalid_inventory(root)
 
     def test_note_link_strips_only_a_12_digit_prefix_followed_by_whitespace(self):
         cases = [
@@ -58,6 +210,7 @@ class AuditInventoryTest(unittest.TestCase):
             self.assertNotIn('score', row)
             self.assertNotIn('findings', row)
             checks = row['integrity_checks']
+            self.assertTrue(any(c['code'] == 'parent_link' and c['status'] == 'failed' for c in checks))
             self.assertTrue(any(c['code'] == 'unresolved_link' and c['status'] == 'failed' for c in checks))
             self.assertTrue(any(c['source'] == 'metadata' and c['status'] == 'failed' for c in checks))
             self.assertFalse(any(c['code'] in {'factual_risk', 'invalid_dae', 'weak_dae'} for c in checks))
@@ -92,11 +245,42 @@ class AuditInventoryTest(unittest.TestCase):
             def reader(path):
                 reads.append(path)
                 return '# Snapshot\n\nSynthetic content.'
-            rows = inventory_vault(root, run_id='synthetic', note_paths=['Atomic Notes/Chosen.md'], content_reader=reader, parent_targets=set(), link_resolver=lambda target, source: True)
+            with patch.object(Path, 'resolve', side_effect=AssertionError('resolved a vault path in app context')):
+                rows = inventory_vault(
+                    root, run_id='synthetic', note_paths=['Atomic Notes/Chosen.md'], content_reader=reader,
+                    parent_targets=set(), link_resolver=lambda target, source: True,
+                )
+                with self.assertRaises(ValidationError):
+                    inventory_vault(
+                        root, run_id='synthetic', note_paths=['../outside.md'], content_reader=reader,
+                        parent_targets=set(), link_resolver=lambda target, source: True,
+                    )
             self.assertEqual(reads, ['Atomic Notes/Chosen.md'])
             self.assertEqual(rows[0]['note_path'], 'Atomic Notes/Chosen.md')
             with self.assertRaises(ValidationError):
                 inventory_vault(root, run_id='synthetic', note_paths=['../outside.md'])
+
+    @unittest.skipUnless(shutil.which('node'), 'Node runs the app reader JavaScript')
+    def test_app_reader_verifies_containment_before_reading_selected_notes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            self.make_note(root, 'First.md', '# On disk')
+            outside = root.parent / 'vault-other'
+            outside.mkdir()
+            (outside / 'Example.md').touch()
+            (root / 'Atomic Notes/External').symlink_to(outside, target_is_directory=True)
+
+            external = 'Atomic Notes/External/Example.md'
+            app = AppAdapter({'Atomic Notes/First.md': '# From the app', external: '# External'}, vaultRoot=str(root))
+            adapter = ObsidianAdapter()
+            with patch.object(adapter, 'run', app.run):
+                options = dict(run_id='synthetic', content_reader=adapter.read_note, parent_targets=set(),
+                               link_resolver=lambda target, source: True)
+                rows = inventory_vault(root, note_paths=['Atomic Notes/First.md'], **options)
+                self.assertEqual(rows[0]['content'], '# From the app')
+                with self.assertRaisesRegex(ObsidianTransportError, 'outside vault'):
+                    inventory_vault(root, note_paths=[external], **options)
+            self.assertEqual(app.reads, ['Atomic Notes/First.md'])
 
     def test_external_evidence_default_and_one_explicit_vault_directory(self):
         with tempfile.TemporaryDirectory() as d:

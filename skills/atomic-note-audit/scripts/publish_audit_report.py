@@ -16,7 +16,6 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from audit_review_report import RETIRED_NOTE_PREFIX, ReviewError, TABLE_HEADER, note_target, parse_report
-from config import DEFAULT_CONFIG
 from obsidian_adapter import (
     COMMAND_TIMEOUT_SECONDS,
     DEFAULT_OBSIDIAN_BINARY,
@@ -24,6 +23,9 @@ from obsidian_adapter import (
     ObsidianTransportError,
     decode_eval_base64_output,
 )
+from schema_validation import is_vault_relative_path
+
+DEFAULT_AUDIT_OUTPUT_FOLDER = "Reviews/Atomic Note Audits"
 
 
 def report_basename(timestamp: str | None = None) -> str:
@@ -37,23 +39,18 @@ def report_basename(timestamp: str | None = None) -> str:
     return f"{captured} Atomic note audit.md"
 
 
-def _relative_path(path: str) -> bool:
-    return bool(path) and not path.startswith("/") and not any(c in path for c in ("\\", ":", "\n", "\r")) and all(
-        part not in {"", ".", ".."} for part in path.split("/"))
-
-
 def build_publish_code(payload_path: Path) -> str:
     encoded = base64.b64encode(json.dumps(str(payload_path), ensure_ascii=True).encode("utf-8")).decode("ascii")
     return '(async () => { const payloadPath = JSON.parse(atob("' + encoded + '"));' + '''
  const payload = JSON.parse(require('fs').readFileSync(payloadPath,'utf8'));
- const configPath = '.networked-thinking/config.json';
- const config = await app.vault.adapter.exists(configPath) ? JSON.parse(await app.vault.adapter.read(configPath)) : {};
- const configured = config.audit_output_folder || payload.defaultFolder;
- const folder = payload.folder || configured;
- if (config.audit_output_folder && folder !== configured) throw Error('configured report folder changed');
- if (typeof folder !== 'string' || !folder || folder.startsWith('/') || folder.includes(':') || folder.includes(String.fromCharCode(92)) || folder.split('/').some(p => !p || p === '.' || p === '..')) throw Error('invalid audit output folder');
+ const folder = payload.folder || payload.defaultFolder;
+ if (payload.folder === '' || typeof folder !== 'string' || !folder || folder.startsWith('/') ||
+     folder.includes(':') || folder.includes(String.fromCharCode(92)) ||
+     [...folder].some(c => { const n = c.charCodeAt(0); return n < 32 || n === 127; }) ||
+     folder.split('/').some(p => !p || p === '.' || p === '..')) throw Error('invalid audit output folder');
  const path = payload.path || folder + '/' + payload.basename;
- if (!path.startsWith(folder + '/') || (payload.expected === null && path !== folder + '/' + payload.basename)) throw Error('unexpected report destination');
+ if (!path.startsWith(folder + '/') || path.lastIndexOf('/') !== folder.length ||
+     (payload.expected === null && path !== folder + '/' + payload.basename)) throw Error('unexpected report destination');
  const verifyTargets = async () => {
   for (const target of [...payload.targets,...payload.retiredTargets]) {
    if (target === path) throw Error('report cannot overwrite an audited source note');
@@ -99,10 +96,10 @@ def publish_report(adapter: ObsidianAdapter, *, vault: str, draft: str, timestam
     report = parse_report(draft)
     if not isinstance(vault, str) or not vault.strip():
         raise ReviewError("An explicit Obsidian vault is required")
-    if output_folder is not None and not _relative_path(output_folder):
-        raise ReviewError("Expected a configured vault-relative output folder")
+    if output_folder is not None and not is_vault_relative_path(output_folder):
+        raise ReviewError("Expected a vault-relative output folder")
     if report_path is not None:
-        if not _relative_path(report_path) or not report_path.endswith(".md") or expected_text is None:
+        if not is_vault_relative_path(report_path) or not report_path.endswith(".md") or expected_text is None:
             raise ReviewError("Selected report updates require a relative Markdown path and current snapshot")
         if timestamp is not None:
             raise ReviewError("A refresh keeps the selected report's timestamp and path")
@@ -115,7 +112,7 @@ def publish_report(adapter: ObsidianAdapter, *, vault: str, draft: str, timestam
             raise ReviewError("Selected legacy input is not a numbered audit report")
     payload = dict(draft=draft, expected=expected_text, path=report_path,
                    basename=report_basename(timestamp) if report_path is None else PurePosixPath(report_path).name,
-                   folder=output_folder, defaultFolder=DEFAULT_CONFIG["audit_output_folder"],
+                   folder=output_folder, defaultFolder=DEFAULT_AUDIT_OUTPUT_FOLDER,
                    targets=[note_target(item.note) for item in report.items if not item.note.startswith(RETIRED_NOTE_PREFIX)],
                    retiredTargets=[note_target(item.note) for item in report.items if item.note.startswith(RETIRED_NOTE_PREFIX)])
     with tempfile.TemporaryDirectory(prefix="atomic-audit-publish-") as temporary:
@@ -125,14 +122,14 @@ def publish_report(adapter: ObsidianAdapter, *, vault: str, draft: str, timestam
     if not result.ok:
         raise ReviewError("Report publication failed or is uncertain; inspect the actual report before retrying: "
                           + (result.stderr or result.stdout or str(result.returncode)).strip())
+    expected_path = report_path or f"{output_folder or DEFAULT_AUDIT_OUTPUT_FOLDER}/{payload['basename']}"
     try:
         receipt = json.loads(decode_eval_base64_output(result.stdout))
         if (not isinstance(receipt, dict) or set(receipt) != {"path", "links_verified", "retired_targets_verified"}
-                or not isinstance(receipt["path"], str) or not _relative_path(receipt["path"])
+                or receipt["path"] != expected_path
                 or type(receipt["links_verified"]) is not int or receipt["links_verified"] != len(payload["targets"])
                 or type(receipt["retired_targets_verified"]) is not int
-                or receipt["retired_targets_verified"] != len(payload["retiredTargets"])
-                or (report_path is not None and receipt["path"] != report_path)):
+                or receipt["retired_targets_verified"] != len(payload["retiredTargets"])):
             raise ReviewError("Invalid publication acknowledgement")
     except (ValueError, ObsidianTransportError) as exc:
         raise ReviewError("Publication response is uncertain; inspect the actual report before retrying") from exc
@@ -145,7 +142,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--vault", required=True)
     parser.add_argument("--draft", type=Path, required=True, help="External Markdown draft")
     parser.add_argument("--timestamp", help="Initial YYYYMMDDHHMM in user local time; default is this machine's local time")
-    parser.add_argument("--output-folder", help="Resolved audit_output_folder; otherwise read app configuration")
+    parser.add_argument("--output-folder", help=f"Vault-relative audit folder (default: {DEFAULT_AUDIT_OUTPUT_FOLDER}). "
+                        "For refreshes, supply the selected report's exact parent folder if different.")
     parser.add_argument("--report-path", help="Existing selected vault-relative report; never rename on refresh")
     parser.add_argument("--expected-snapshot", type=Path, help="Fresh external snapshot of the selected report")
     parser.add_argument("--obsidian-binary", default=DEFAULT_OBSIDIAN_BINARY)

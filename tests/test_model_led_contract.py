@@ -26,7 +26,6 @@ def inventory_row():
         "modified_time": "2000-01-01T00:00:00Z",
         "contract_digest": SAMPLE_DIGEST,
         "audit_mode": "selected:synthetic",
-        "config_snapshot": {},
         "integrity_checks": [],
     }
 
@@ -69,6 +68,10 @@ class ModelLedContractTest(unittest.TestCase):
         bad_digest["contract_digest"] = "not-sha256"
         with self.assertRaises(ValidationError):
             validate_inventory_row(bad_digest)
+
+    def test_inventory_rejects_legacy_config_snapshot(self):
+        with self.assertRaisesRegex(ValidationError, "unsupported keys: config_snapshot"):
+            validate_inventory_row(dict(inventory_row(), config_snapshot={}))
 
     def test_inventory_rejects_legacy_schema_versions(self):
         for version in ("1.0.0", "2.0.0", "3.0.0"):

@@ -50,7 +50,6 @@ INVENTORY_REQUIRED = {
     "modified_time",
     "contract_digest",
     "audit_mode",
-    "config_snapshot",
     "integrity_checks",
 }
 AUDIT_ROW_REQUIRED = {
@@ -71,7 +70,6 @@ AUDIT_ROW_REQUIRED = {
     "cache_status",
     "factual_risk",
     "fact_check_required",
-    "config_snapshot",
     "contract_digest",
     "integrity_checks",
 }
@@ -80,7 +78,6 @@ RUN_MANIFEST_REQUIRED = {
     "run_id",
     "started_at",
     "ended_at",
-    "config_snapshot",
     "total_notes",
     "row_status_counts",
     "priority_counts",
@@ -167,6 +164,13 @@ def _is_score(value: Any) -> bool:
     return type(value) is int and 0 <= value <= 100
 
 
+def is_vault_relative_path(path: str) -> bool:
+    return (
+        all(part not in {"", ".", ".."} for part in path.split("/"))
+        and not any(c in "\\:" or ord(c) < 32 or ord(c) == 127 for c in path)
+    )
+
+
 def _safe_note_path(value: Any) -> None:
     if not isinstance(value, str) or not value or "\\" in value:
         raise ValidationError("note_path must be a relative Markdown path")
@@ -238,12 +242,12 @@ def validate_inventory_row(row: dict[str, Any]) -> None:
         raise ValidationError("expected unscored inventory; run audit_inventory, not a baseline audit")
     _require_keys(row, INVENTORY_REQUIRED)
     _reject_extra_keys(row, INVENTORY_REQUIRED, "inventory")
-    for key in INVENTORY_REQUIRED - {"content", "config_snapshot", "integrity_checks"}:
+    for key in INVENTORY_REQUIRED - {"content", "integrity_checks"}:
         _validate_non_empty_string(row[key], key)
     validate_sha256_hex(row["contract_digest"], "contract_digest")
     _safe_note_path(row["note_path"])
-    if not isinstance(row["content"], str) or not isinstance(row["config_snapshot"], dict):
-        raise ValidationError("inventory requires content text and config_snapshot object")
+    if not isinstance(row["content"], str):
+        raise ValidationError("inventory content must be text")
     if row["content_hash"] != hashlib.sha256(row["content"].encode("utf-8")).hexdigest():
         raise ValidationError("inventory content_hash does not match captured content")
     _validate_note_link(row["note_link"], "inventory note_link")
@@ -284,8 +288,6 @@ def validate_audit_row(row: dict[str, Any], *, default_scan: bool) -> None:
         raise ValidationError("factual_risk must be a boolean")
     if not isinstance(row["fact_check_required"], bool):
         raise ValidationError("fact_check_required must be a boolean")
-    if not isinstance(row["config_snapshot"], dict):
-        raise ValidationError("config_snapshot must be an object")
     if "created_time" in row:
         _validate_non_empty_string(row["created_time"], "created_time")
     if "factual_risk_reason" in row:
@@ -324,8 +326,6 @@ def validate_run_manifest(manifest: dict[str, Any]) -> None:
     for key in ("run_id", "started_at", "ended_at", "audit_mode"):
         _validate_non_empty_string(manifest[key], key)
 
-    if not isinstance(manifest["config_snapshot"], dict):
-        raise ValidationError("config_snapshot must be an object")
     if not _is_non_negative_int(manifest["total_notes"]):
         raise ValidationError("total_notes must be a non-negative integer")
 

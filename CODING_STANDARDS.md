@@ -34,6 +34,10 @@ in `skills/`, and tests in `tests/`.
   `decode_eval_base64_output` in `obsidian_adapter.py`; `build_publish_code` in
   `publish_audit_report.py`) so shell quotes and Obsidian CLI `\t`/`\n` escape decoding
   cannot corrupt Markdown, YAML, or LaTeX.
+- Keep folder defaults in the scripts that use them. Agents pass custom paths
+  from the vault guide via the [audit flags](docs/audit-workflow.md#folder-locations).
+  Reject empty, `.`, and `..` segments, backslashes, colons, and ASCII controls
+  in folder overrides. Verify the exact report folder on every publication.
 - Reject absolute paths, `..` segments, backslashes (`\`), and symlinks whose
   `.resolve()` escapes `vault.resolve()` (`is_relative_to`, as in `source_path` in
   `shared/scripts/audit_inventory.py`).
@@ -43,9 +47,8 @@ in `skills/`, and tests in `tests/`.
 
 ## Contracts, Schemas, And Runners
 
-- Keep package SemVer in `[project].version` in `pyproject.toml`, the published
-  Markdown report format in `FORMAT_VERSION = "1.0.0"` (`audit_review_report.py`),
-  and explicit versions on durable configs.
+- Keep package SemVer in `[project].version` in `pyproject.toml` and the published
+  Markdown report format in `FORMAT_VERSION = "1.0.0"` (`audit_review_report.py`).
 - Inventory rows, model judgments, audit rows, and run manifests are temporary.
   Keep their schemas strict (`additionalProperties: false`). The three per-note
   objects carry `contract_digest`, a lazy SHA-256 from `compute_contract_digest()`

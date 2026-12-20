@@ -43,7 +43,6 @@ ARTIFACT_SPECS: dict[str, SkillArtifactSpec] = {
         schemas=(
             "audit-row.schema.json",
             "audit-inventory.schema.json",
-            "config.schema.json",
             "model-judgment.schema.json",
             "run-manifest.schema.json",
         ),
@@ -54,7 +53,6 @@ ARTIFACT_SPECS: dict[str, SkillArtifactSpec] = {
             "audit_review_report.py",
             "base_generation.py",
             "collect_model_judgments.py",
-            "config.py",
             "finding_codes.py",
             "generate_base.py",
             "generate_report.py",

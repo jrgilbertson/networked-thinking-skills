@@ -1,14 +1,46 @@
+import base64
 import json
+from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import unittest
+from unittest.mock import Mock
 
 from shared.scripts.obsidian_adapter import CommandResult
-from shared.scripts.publish_audit_report import publish_report, report_basename
-from shared.scripts.audit_review_report import ReviewError, add_item, parse_report, render_report
+from shared.scripts.publish_audit_report import build_publish_code, publish_report, report_basename
+from shared.scripts.audit_review_report import TABLE_HEADER, ReviewError, add_item, parse_report, render_report
 from shared.scripts.record_audit_outcome import prepare_outcome
 from tests.test_audit_outcome_recording import event
 from tests.test_audit_review_report import REPORT
+
+
+UNSAFE_FOLDERS = (
+    '', '/Reviews', 'Reviews/', 'Reviews//Audits', './Reviews', 'Reviews/../Audits',
+    'Reviews\\Audits', 'Reviews:Audits', 'Reviews\n', 'Reviews\r', 'Reviews\t',
+    'Reviews\x00', 'Reviews\x1f', 'Reviews\x7f',
+)
+
+
+class OutputFolderTest(unittest.TestCase):
+    def test_creation_requires_the_exact_report_path_in_the_receipt(self):
+        adapter = Mock()
+        for folder, path in ((None, 'Other/203001020304 Atomic note audit.md'),
+                             ('Reviews/Audits', 'Reviews/Audits/Other.md')):
+            with self.subTest(folder=folder, path=path):
+                receipt = dict(path=path, links_verified=1, retired_targets_verified=0)
+                encoded = base64.b64encode(json.dumps(receipt).encode()).decode()
+                adapter.run.return_value = CommandResult(True, '=> ' + encoded, '', 0)
+                with self.assertRaises(ReviewError):
+                    publish_report(adapter, vault='Synthetic vault', draft=REPORT,
+                                   timestamp='203001020304', output_folder=folder)
+
+    def test_unsafe_folders_fail_before_invoking_obsidian(self):
+        adapter = Mock()
+        adapter.run.side_effect = AssertionError('Unsafe folder reached Obsidian')
+        for folder in UNSAFE_FOLDERS:
+            with self.subTest(folder=folder), self.assertRaises(ReviewError):
+                publish_report(adapter, vault='Synthetic vault', draft=REPORT, output_folder=folder)
 
 
 NODE_APP = r'''
@@ -17,11 +49,18 @@ const input = JSON.parse(fs.readFileSync(0,'utf8'));
 const files = new Map(Object.entries(input.files));
 const folders = new Set(input.folders || []);
 const writes = [];
+const reads = [];
 global.app = {
  vault: {
   getAbstractFileByPath: path => path.split('/').some(p => p.startsWith('.')) ? null : files.has(path) || folders.has(path) ? {path} : null,
-  adapter: {exists: async path => files.has(path) || folders.has(path), read: async path => files.get(path)},
+  adapter: {
+   getBasePath: () => input.vaultRoot,
+   getFullPath: name => require('path').join(input.vaultRoot, name),
+   exists: async path => files.has(path) || folders.has(path),
+   read: async path => files.get(path)
+  },
   read: async file => {
+   reads.push(file.path);
    if (input.reappearAfterWrite && writes.includes(file.path)) files.set(input.reappearAfterWrite,'Reappeared source.');
    return input.badReadback && writes.includes(file.path) ? files.get(file.path)+'changed' : files.get(file.path);
   },
@@ -39,8 +78,8 @@ global.app = {
  metadataCache: {getFirstLinkpathDest: target => input.badLink ? {path:'wrong.md'} : files.has(target) ? {path:target} : null}
 };
 (async()=>{
- try {const result=await eval(input.code); console.log(JSON.stringify({ok:true,stdout:'=> '+result,files:Object.fromEntries(files),folders:[...folders],writes}));}
- catch(e){console.log(JSON.stringify({ok:false,stderr:String(e),files:Object.fromEntries(files),folders:[...folders],writes}));}
+ try {const result=await eval(input.code); console.log(JSON.stringify({ok:true,stdout:'=> '+result,files:Object.fromEntries(files),folders:[...folders],writes,reads}));}
+ catch(e){console.log(JSON.stringify({ok:false,stderr:String(e),files:Object.fromEntries(files),folders:[...folders],writes,reads}));}
 })();
 '''
 
@@ -50,6 +89,7 @@ class AppAdapter:
         self.files = {'Atomic Notes/Example|math.md': 'Synthetic source, unchanged.', **(files or {})}
         self.folders = []
         self.writes = []
+        self.reads = []
         self.conditions = conditions
 
     def run(self, args):
@@ -67,6 +107,7 @@ class AppAdapter:
             value['stdout'] = '=> e30='
         self.files, self.folders = value['files'], value['folders']
         self.writes.extend(value['writes'])
+        self.reads.extend(value['reads'])
         return CommandResult(value['ok'], value.get('stdout',''), value.get('stderr',''), 0 if value['ok'] else 1)
 
 
@@ -75,28 +116,59 @@ class ReportPublicationTest(unittest.TestCase):
     path = 'Reviews/Atomic Note Audits/203001020304 Atomic note audit.md'
 
     def test_create_default_report_and_verify_exact_content_and_targets(self):
-        adapter = AppAdapter()
+        adapter = AppAdapter({'.networked-thinking/config.json': json.dumps({'audit_output_folder': 'Reviews/Old'})})
         receipt = publish_report(adapter, vault='Synthetic vault', draft=REPORT, timestamp='203001020304')
         self.assertEqual(receipt['path'], self.path)
         self.assertEqual(receipt['links_verified'], 1)
         self.assertEqual(adapter.files[self.path], REPORT)
         self.assertEqual(adapter.writes, [self.path])
         self.assertEqual(adapter.files['Atomic Notes/Example|math.md'], 'Synthetic source, unchanged.')
-
-    def test_configured_output_folder_and_refresh_keep_existing_timestamp(self):
-        path = 'Reviews/Audits/203001020304 Atomic note audit.md'
-        adapter = AppAdapter({'.networked-thinking/config.json': json.dumps({'audit_output_folder':'Reviews/Audits'})})
-        first = publish_report(adapter, vault='Synthetic vault', draft=REPORT, timestamp='203001020304')
-        self.assertEqual(first['path'], path)
         edited = REPORT + '\nLearner follow-up.\n'
-        publish_report(adapter, vault='Synthetic vault', draft=edited, report_path=path, expected_text=REPORT)
+        publish_report(adapter, vault='Synthetic vault', draft=edited, report_path=self.path, expected_text=REPORT)
+        self.assertEqual(adapter.files[self.path], edited)
+
+    def test_custom_output_folder_and_refresh_keep_existing_timestamp(self):
+        path = 'Reviews/Audits/203001020304 Atomic note audit.md'
+        adapter = AppAdapter({'.networked-thinking/config.json': json.dumps({'audit_output_folder': 'Reviews/Old'})})
+        first = publish_report(adapter, vault='Synthetic vault', draft=REPORT, timestamp='203001020304',
+                               output_folder='Reviews/Audits')
+        self.assertEqual(first['path'], path)
+        self.assertEqual(adapter.folders, ['Reviews', 'Reviews/Audits'])
+        edited = REPORT + '\nLearner follow-up.\n'
+        publish_report(adapter, vault='Synthetic vault', draft=edited, report_path=path, expected_text=REPORT,
+                       output_folder='Reviews/Audits')
         self.assertEqual(adapter.files[path], edited)
         self.assertEqual([p for p in adapter.files if p.endswith('Atomic note audit.md')], [path])
-        before = dict(adapter.files)
-        with self.assertRaises(ReviewError):
-            publish_report(adapter, vault='Synthetic vault', draft=edited, report_path=path,
-                           expected_text=edited, output_folder='Reviews/Old configuration')
-        self.assertEqual(adapter.files, before)
+
+    def test_refresh_requires_exact_parent_even_for_a_legacy_report(self):
+        path = 'Reviews/Audits/203001020304 Atomic note audit.md'
+        nested = 'Reviews/Atomic Note Audits/Team/203001020304 Atomic note audit.md'
+        for target, folder in [(path, None), (path, 'Reviews/Checks'), (path, 'Reviews'), (nested, None)]:
+            with self.subTest(target=target, folder=folder):
+                adapter = AppAdapter({target: TABLE_HEADER})
+                before = dict(adapter.files)
+                with self.assertRaisesRegex(ReviewError, 'unexpected report destination'):
+                    publish_report(adapter, vault='Synthetic vault', draft=REPORT, report_path=target,
+                                   expected_text=TABLE_HEADER, output_folder=folder)
+                self.assertEqual(adapter.files, before)
+                self.assertEqual(adapter.writes, [])
+
+    def test_app_rejects_unsafe_folders_independently_of_python_validation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'payload.json'
+            code = build_publish_code(path)
+            self.assertNotIn('\\', code)
+            for folder in UNSAFE_FOLDERS:
+                with self.subTest(folder=folder):
+                    payload = dict(folder=folder, defaultFolder='Reviews/Atomic Note Audits', expected=None,
+                                   basename=report_basename('203001020304'), draft=REPORT, targets=[], retiredTargets=[])
+                    path.write_text(json.dumps(payload), encoding='utf-8')
+                    adapter = AppAdapter()
+                    result = adapter.run([f'code={code}'])
+                    self.assertFalse(result.ok)
+                    self.assertIn('invalid audit output folder', result.stderr)
+                    self.assertEqual(adapter.folders, [])
+                    self.assertEqual(adapter.writes, [])
 
     def test_new_report_never_overwrites_a_collision(self):
         adapter = AppAdapter({self.path:'Other report or learner text.'})

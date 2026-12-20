@@ -21,6 +21,15 @@ python3 scripts/validate_jsonl.py "$EVIDENCE/results.jsonl"
 python3 scripts/generate_report.py --jsonl "$EVIDENCE/results.jsonl" --manifest "$EVIDENCE/manifest.json" --output "$REPORT"
 ```
 
+Check the vault root's `AGENTS.md`, `CLAUDE.md`, or guide note for custom paths.
+Use session context or `ObsidianAdapter` when app access is required. Inventory scans
+`Atomic Notes` for notes and `Structure Notes` for parent links by default.
+For a different layout, add flags such as `--atomic-notes-folder "Library/Ideas"`
+and `--structure-notes-folder "Library/Maps"`. Each folder you ask the script to
+scan explicitly must exist inside the vault. For reports outside
+`Reviews/Atomic Note Audits`, pass the guide's `--output-folder` path to the
+publisher on both creation and refresh.
+
 Use a unique run ID rather than the example ID for a real run.
 Add repeatable `--note-path "Atomic Notes/Example.md"` arguments to inventory capture for an explicit subset.
 Add `--check-anki` only for the read-only AnkiConnect check.
@@ -35,7 +44,7 @@ Raw prompts and runner logs stay in the external `RAW` directory unless separate
 
 When the vault requires app-context access, do not run the filesystem capture command on the live vault.
 Supply app-derived discovery, reads, parent targets and resolution to `inventory_vault`, and pass the app reader as `source_reader` to collection and `compose_inventory`.
-The included `ObsidianAdapter.read_note` can provide that reader.
+Use `ObsidianAdapter.read_note` or an app reader that verifies each resolved note path stays inside the vault before reading it.
 Alternatively export a complete path-preserving snapshot through the app and refresh it through the app before composition; scope and link-check conclusions must describe the captured snapshot.
 Do not claim the private source is current when only an older snapshot was checked.
 

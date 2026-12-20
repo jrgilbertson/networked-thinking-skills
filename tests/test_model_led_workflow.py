@@ -56,7 +56,7 @@ class ModelLedWorkflowTest(unittest.TestCase):
             rows, manifest = compose_inventory(inventory, judgments, vault_root=root)
             for artifact in (inventory[0], rows[0], manifest):
                 self.assertNotIn('schema_version', artifact)
-                self.assertEqual(artifact['config_snapshot']['schema_version'], '1.0.0')
+                self.assertNotIn('config_snapshot', artifact)
             self.assertEqual(manifest['model_coverage']['reviewed'], 1)
             self.assertEqual(manifest['model_coverage']['pending'], 2)
             self.assertTrue(all(row['score'] is None and not row['clean'] for row in rows[1:]))
