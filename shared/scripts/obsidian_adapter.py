@@ -125,7 +125,14 @@ class ObsidianAdapter:
 def build_read_note_code(note_path: str) -> str:
     return _eval_code(
         {"action": "read", "path": note_path},
-        "const data = await app.vault.read(file);"
+        "const path = require('path');"
+        " const {realpath} = require('fs').promises;"
+        " const root = await realpath(app.vault.adapter.getBasePath());"
+        " const target = await realpath(app.vault.adapter.getFullPath(file.path));"
+        " const relative = path.relative(root, target);"
+        " if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative))"
+        "   throw Error('note resolves outside vault: ' + file.path);"
+        " const data = await app.vault.read(file);"
         " const bytes = new TextEncoder().encode(data);"
         ' let binary = "";'
         " for (const byte of bytes) { binary += String.fromCharCode(byte); }"

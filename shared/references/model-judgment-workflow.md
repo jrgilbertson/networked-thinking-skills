@@ -44,7 +44,7 @@ Raw prompts and runner logs stay in the external `RAW` directory unless separate
 
 When the vault requires app-context access, do not run the filesystem capture command on the live vault.
 Supply app-derived discovery, reads, parent targets and resolution to `inventory_vault`, and pass the app reader as `source_reader` to collection and `compose_inventory`.
-The included `ObsidianAdapter.read_note` can provide that reader.
+Use `ObsidianAdapter.read_note` or an app reader that verifies each resolved note path stays inside the vault before reading it.
 Alternatively export a complete path-preserving snapshot through the app and refresh it through the app before composition; scope and link-check conclusions must describe the captured snapshot.
 Do not claim the private source is current when only an older snapshot was checked.
 

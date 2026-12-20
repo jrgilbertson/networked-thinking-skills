@@ -708,13 +708,13 @@ class ExecutePathTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "Node executes the generated Obsidian code")
     def test_app_refuses_a_same_count_edit_between_validation_and_write(self):
-        path = "Bound.md"
         before = "The bound is $α\neq b$."
+        path = self.write_note("Bound.md", before)
         edited = "See the following\nequation."
         entry = repair(path, find="\neq", replace="\\neq", expected_occurrences=1)
         for concurrent in (None, edited):
             with self.subTest(concurrent=concurrent):
-                app = AppAdapter({path: before}, concurrent=concurrent)
+                app = AppAdapter({path: before}, concurrent=concurrent, vaultRoot=str(self.root))
                 adapter = ObsidianAdapter()
                 with patch.object(adapter, "run", app.run):
                     if concurrent is None:

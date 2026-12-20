@@ -49,11 +49,18 @@ const input = JSON.parse(fs.readFileSync(0,'utf8'));
 const files = new Map(Object.entries(input.files));
 const folders = new Set(input.folders || []);
 const writes = [];
+const reads = [];
 global.app = {
  vault: {
   getAbstractFileByPath: path => path.split('/').some(p => p.startsWith('.')) ? null : files.has(path) || folders.has(path) ? {path} : null,
-  adapter: {exists: async path => files.has(path) || folders.has(path), read: async path => files.get(path)},
+  adapter: {
+   getBasePath: () => input.vaultRoot,
+   getFullPath: name => require('path').join(input.vaultRoot, name),
+   exists: async path => files.has(path) || folders.has(path),
+   read: async path => files.get(path)
+  },
   read: async file => {
+   reads.push(file.path);
    if (input.reappearAfterWrite && writes.includes(file.path)) files.set(input.reappearAfterWrite,'Reappeared source.');
    return input.badReadback && writes.includes(file.path) ? files.get(file.path)+'changed' : files.get(file.path);
   },
@@ -71,8 +78,8 @@ global.app = {
  metadataCache: {getFirstLinkpathDest: target => input.badLink ? {path:'wrong.md'} : files.has(target) ? {path:target} : null}
 };
 (async()=>{
- try {const result=await eval(input.code); console.log(JSON.stringify({ok:true,stdout:'=> '+result,files:Object.fromEntries(files),folders:[...folders],writes}));}
- catch(e){console.log(JSON.stringify({ok:false,stderr:String(e),files:Object.fromEntries(files),folders:[...folders],writes}));}
+ try {const result=await eval(input.code); console.log(JSON.stringify({ok:true,stdout:'=> '+result,files:Object.fromEntries(files),folders:[...folders],writes,reads}));}
+ catch(e){console.log(JSON.stringify({ok:false,stderr:String(e),files:Object.fromEntries(files),folders:[...folders],writes,reads}));}
 })();
 '''
 
@@ -82,6 +89,7 @@ class AppAdapter:
         self.files = {'Atomic Notes/Example|math.md': 'Synthetic source, unchanged.', **(files or {})}
         self.folders = []
         self.writes = []
+        self.reads = []
         self.conditions = conditions
 
     def run(self, args):
@@ -99,6 +107,7 @@ class AppAdapter:
             value['stdout'] = '=> e30='
         self.files, self.folders = value['files'], value['folders']
         self.writes.extend(value['writes'])
+        self.reads.extend(value['reads'])
         return CommandResult(value['ok'], value.get('stdout',''), value.get('stderr',''), 0 if value['ok'] else 1)
 
 

@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +11,9 @@ from unittest.mock import patch
 
 from shared.scripts.audit_inventory import evidence_directory, inventory_vault, main
 from shared.scripts.model_contract import compute_contract_digest
+from shared.scripts.obsidian_adapter import ObsidianAdapter, ObsidianTransportError
 from shared.scripts.schema_validation import ValidationError, validate_inventory_row
+from tests.test_audit_report_publication import AppAdapter
 
 
 class FakeAnki:
@@ -247,10 +250,37 @@ class AuditInventoryTest(unittest.TestCase):
                     root, run_id='synthetic', note_paths=['Atomic Notes/Chosen.md'], content_reader=reader,
                     parent_targets=set(), link_resolver=lambda target, source: True,
                 )
+                with self.assertRaises(ValidationError):
+                    inventory_vault(
+                        root, run_id='synthetic', note_paths=['../outside.md'], content_reader=reader,
+                        parent_targets=set(), link_resolver=lambda target, source: True,
+                    )
             self.assertEqual(reads, ['Atomic Notes/Chosen.md'])
             self.assertEqual(rows[0]['note_path'], 'Atomic Notes/Chosen.md')
             with self.assertRaises(ValidationError):
                 inventory_vault(root, run_id='synthetic', note_paths=['../outside.md'])
+
+    @unittest.skipUnless(shutil.which('node'), 'Node runs the app reader JavaScript')
+    def test_app_reader_verifies_containment_before_reading_selected_notes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'vault'
+            self.make_note(root, 'First.md', '# On disk')
+            outside = root.parent / 'vault-other'
+            outside.mkdir()
+            (outside / 'Example.md').touch()
+            (root / 'Atomic Notes/External').symlink_to(outside, target_is_directory=True)
+
+            external = 'Atomic Notes/External/Example.md'
+            app = AppAdapter({'Atomic Notes/First.md': '# From the app', external: '# External'}, vaultRoot=str(root))
+            adapter = ObsidianAdapter()
+            with patch.object(adapter, 'run', app.run):
+                options = dict(run_id='synthetic', content_reader=adapter.read_note, parent_targets=set(),
+                               link_resolver=lambda target, source: True)
+                rows = inventory_vault(root, note_paths=['Atomic Notes/First.md'], **options)
+                self.assertEqual(rows[0]['content'], '# From the app')
+                with self.assertRaisesRegex(ObsidianTransportError, 'outside vault'):
+                    inventory_vault(root, note_paths=[external], **options)
+            self.assertEqual(app.reads, ['Atomic Notes/First.md'])
 
     def test_external_evidence_default_and_one_explicit_vault_directory(self):
         with tempfile.TemporaryDirectory() as d:
