@@ -21,6 +21,15 @@ python3 scripts/validate_jsonl.py "$EVIDENCE/results.jsonl"
 python3 scripts/generate_report.py --jsonl "$EVIDENCE/results.jsonl" --manifest "$EVIDENCE/manifest.json" --output "$REPORT"
 ```
 
+Check the vault root's `AGENTS.md`, `CLAUDE.md`, or guide note for custom paths.
+Use session context or `ObsidianAdapter` when app access is required. Inventory scans
+`Atomic Notes` for notes and `Structure Notes` for parent links by default.
+For a different layout, add flags such as `--atomic-notes-folder "Library/Ideas"`
+and `--structure-notes-folder "Library/Maps"`. Each folder you ask the script to
+scan explicitly must exist inside the vault. For reports outside
+`Reviews/Atomic Note Audits`, pass the guide's `--output-folder` path to the
+publisher on both creation and refresh.
+
 Use a unique run ID rather than the example ID for a real run.
 Add repeatable `--note-path "Atomic Notes/Example.md"` arguments to inventory capture for an explicit subset.
 Add `--check-anki` only for the read-only AnkiConnect check.

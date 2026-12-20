@@ -49,8 +49,7 @@ separate from the behavioral eval harness.
 Use standard PEP 621 SemVer in [`pyproject.toml`](../pyproject.toml) (`[project].version`, synced with `.codex-plugin/plugin.json` and `.claude-plugin/plugin.json`) for package releases and install compatibility.
 
 Inventory rows, model judgments, audit rows, and run manifests are temporary audit data.
-Their schemas reject unknown fields (`additionalProperties: false`). Keep the version on the
-durable configuration inside `config_snapshot`.
+Their schemas reject unknown fields (`additionalProperties: false`).
 
 - `FORMAT_VERSION = "1.0.0"` in `shared/scripts/audit_review_report.py` governs the published Markdown report and its hidden ID markers.
 - Each inventory row, stored judgment, and audit row carries a `contract_digest`.
@@ -77,6 +76,10 @@ Model-led audits use unscored inventory as the default review input and publish 
 When upgrading, start with a fresh working directory and regenerate the inventory.
 Custom runners must omit `schema_version` from their responses. The collector rejects
 that extra field in both new and saved judgments. See [release history](../CHANGELOG.md).
+
+Test both the default layout and the [folder flags](audit-workflow.md#folder-locations)
+an agent would pass from a vault guide. Repeat `--output-folder` when refreshing
+a report in a custom folder.
 
 Canonical runtime changes belong under `shared/`; update the sync manifest when adding files and regenerate the installable skill.
 `test_model_led_install.py` executes the current CLI chain from a copied skill with no repository imports or real provider call and verifies byte-identical `contract_digest` and `cache_key` parity against `shared/`.

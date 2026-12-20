@@ -17,11 +17,27 @@ Unchanged notes are counted rather than listed.
 The installed [model judgment workflow](../shared/references/model-judgment-workflow.md) gives commands, runner options, resume rules and snapshot handling.
 Use `--inventory-jsonl` for model-led collection and composition.
 
+## Folder locations
+
+Check the vault root's `AGENTS.md`, `CLAUDE.md`, or guide note in session context.
+When app access is required, read it through `ObsidianAdapter`. The agent passes
+custom paths to the scripts relative to the vault root.
+
+| Script | Flag | Default |
+| --- | --- | --- |
+| `audit_inventory.py` | `--atomic-notes-folder` | `Atomic Notes` |
+| `audit_inventory.py` | `--structure-notes-folder` | `Structure Notes` |
+| `publish_audit_report.py` | `--output-folder` | `Reviews/Atomic Note Audits` |
+
+Explicit scan folders must exist. Publication creates missing report folders.
+When refreshing a report in a custom folder, repeat its exact `--output-folder`
+with `--report-path` and `--expected-snapshot`.
+
 ## Evidence and coverage
 
 Keep inventory, judgments, results, manifest and private raw logs outside the vault by default.
 If the user explicitly requests in-vault evidence, put JSONL and the manifest in one `Evidence/` directory; keep raw prompts/logs external unless separately requested.
-Publish the single timestamped file directly under the configured `audit_output_folder`.
+Publish the single timestamped file directly in the report folder.
 Capture user-local time once and retain that filename on refresh. Standalone publication
 falls back to the machine's local time when no timestamp is supplied; the agent should
 resolve the user's timezone and pass it explicitly. No per-run report folder is created.

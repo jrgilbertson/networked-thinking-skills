@@ -6,8 +6,12 @@ equivalent `scripts/*.py` commands in the self-contained installed copy.
 
 ## The report owns the record
 
-Publish one `<YYYYMMDDHHMM> Atomic note audit.md` directly under the configured
-`audit_output_folder`. Resolve the user's local time and capture it once. The
+Publish one `<YYYYMMDDHHMM> Atomic note audit.md` directly in `Reviews/Atomic Note Audits`
+unless the vault guide specifies another folder. Check the vault root's `AGENTS.md`,
+`CLAUDE.md`, or guide note in session context or through `ObsidianAdapter` when app
+access is required. Pass a custom vault-relative path with `--output-folder`.
+
+Resolve the user's local time and capture it once. The
 publisher's standalone fallback is the machine's local time. On refresh, select
 the existing report path and retain its timestamp and location.
 
@@ -94,9 +98,9 @@ python3 scripts/publish_audit_report.py --vault "$VAULT_NAME" --draft "$DRAFT" -
 ```
 
 Replace the synthetic timestamp with the captured user-local value. `DRAFT` is an
-external file. The publisher reads app configuration through the app; an explicit
-`--output-folder` must agree with an existing configured folder. Existing
-destinations are preserved, including collisions within the same minute.
+external file. For example, add `--output-folder "Reviews/Audits"` if the guide
+places reports there. The publisher preserves existing destinations, including
+collisions within the same minute.
 
 The generator writes filesystem drafts. Do not target an app-required live vault
 with it. The publisher uses the verified official CLI and `ObsidianAdapter`, and
@@ -173,6 +177,10 @@ target or a reappeared retired source requires reconciliation.
 python3 scripts/record_audit_outcome.py --report-snapshot "$REPORT_SNAPSHOT" --event "$EVENT_JSON" --draft "$DRAFT"
 python3 scripts/publish_audit_report.py --vault "$VAULT_NAME" --draft "$DRAFT" --report-path "$REPORT_PATH" --expected-snapshot "$REPORT_SNAPSHOT"
 ```
+
+For a custom folder, repeat the same `--output-folder` alongside `--report-path`
+and `--expected-snapshot`. The selected report's immediate parent must match.
+Omit the folder flag only for reports directly in `Reviews/Atomic Note Audits`.
 
 The recorder changes only an external draft and calls no source/card mutation
 tool or model. A repeated event ID with identical content is a no-op; reuse for
