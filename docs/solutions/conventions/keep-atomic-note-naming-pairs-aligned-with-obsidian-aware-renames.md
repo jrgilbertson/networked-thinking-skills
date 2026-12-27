@@ -190,5 +190,4 @@ Required action:    Redraft the first sentence with the learner.
 - [Issue #28](https://github.com/jrgilbertson/networked-thinking-skills/issues/28)
 - [Official Obsidian CLI documentation](https://obsidian.md/help/cli)
 - [Doctrine contract migration and generated-artifact precedent](plain-prose-dae-contract-migration.md)
-- [Broader deferred audit and regression work](https://github.com/jrgilbertson/networked-thinking-skills/issues/20)
 - [Issue #9 alignment discussion](https://github.com/jrgilbertson/networked-thinking-skills/issues/9)
