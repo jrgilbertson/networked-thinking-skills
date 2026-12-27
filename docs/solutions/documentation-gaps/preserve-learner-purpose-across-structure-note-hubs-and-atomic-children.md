@@ -171,4 +171,3 @@ a valid option does not impose recall on learners who did not choose it.
 - [Issue #22](https://github.com/jrgilbertson/networked-thinking-skills/issues/22)
 - [Contract migration and generated-artifact precedent](../conventions/plain-prose-dae-contract-migration.md)
 - [Atomic-note naming and DAE invariant precedent](../conventions/keep-atomic-note-naming-pairs-aligned-with-obsidian-aware-renames.md)
-- [Broader atomic-note quality regression coverage](https://github.com/jrgilbertson/networked-thinking-skills/issues/20)
